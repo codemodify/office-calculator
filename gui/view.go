@@ -79,7 +79,6 @@ func (thisRef *view) call(do func(ctx context.Context) error) {
 // connected is told of each connection made or ended; at each one the
 // tabs are asked for again (a daemon of another build may have others).
 func (thisRef *view) connected(connected bool) {
-	thisRef.screen.setConnected(connected)
 	if !connected {
 		return
 	}
@@ -157,6 +156,7 @@ func (thisRef *view) build() widget.Component {
 	thisRef.tape.OnActivate = func(index int) {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Recall(ctx, index); return err })
 	}
+	thisRef.tape.DetailTone = widgets.ToneMuted // the tag set back from the sum (R5)
 	thisRef.tape.SetAccessibleName("Tape")
 	clearTape := widgets.NewButton("Clear tape", func() {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.ClearTape(ctx); return err })

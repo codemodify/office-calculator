@@ -601,14 +601,7 @@ func groupTyped(text string, grouping bool) string {
 	if !grouping {
 		return text
 	}
-	whole, fraction, point := strings.Cut(text, ".")
-	if strings.Trim(whole, "-") != "" {
-		whole = group(whole)
-	}
-	if point {
-		return whole + "." + fraction
-	}
-	return whole
+	return thousands.GroupDigits(text)
 }
 
 func itoa(n int) string {

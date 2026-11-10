@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/codemodify/office-calculator/calcapi"
@@ -11,10 +12,12 @@ import (
 )
 
 // panel is a tab's form (calcapi.Panel): its sections, each with a title
-// and a note, fields (a line of text, or a button opening a menu of a
-// select's options), the rows they come to, a table and buttons; scrolled
-// when taller than its room. A field is told to the daemon when Enter
-// commits it or the focus leaves it, a select when an option is chosen.
+// and a note, fields (a line of text, or a select of options, in a
+// widgets.Form whose labels stand beside them and whose problems, the
+// daemon's, show under them), the rows they come to, a table and buttons;
+// scrolled when taller than its room. A field is told to the daemon when
+// Enter commits it or the focus leaves it, a select when an option is
+// chosen (its OnChange: Enter's menu, Left, Right, a first letter).
 //
 // The widgets are made again only when the panel's shape changes (other
 // sections, fields or buttons); otherwise they are given the new values,
@@ -34,19 +37,25 @@ type panel struct {
 type sectionView struct {
 	title, note *widgets.Label
 	rows        *ui.Flex
+	results     []*widgets.LeaderRow
 	table       *widgets.Table
 	data        *calcapi.Table
 	hint        *widgets.Label
 }
 
-// fieldView is a field's widgets: an input, or a select's button.
+// fieldView is a field's widgets: its item in the section's form, with a
+// line of text or a select.
 type fieldView struct {
 	panel     *panel
 	field     calcapi.Field
-	input     *widgets.Input
-	choose    *widgets.Button
-	problem   *widgets.Label
+	item      *widgets.FormItem
+	input     *widgets.TextField
+	choose    *widgets.SelectField
 	committed string // the value last told to the daemon, or given by it
+	// the daemon's problem last shown, and the value it was about: shown
+	// again only for another problem or another value, not while the
+	// person types (FormItem.SetError's message goes at their first edit)
+	problem, problemOf string
 }
 
 func newPanel(view *view) *panel {
@@ -158,13 +167,22 @@ func (thisRef *panel) make(given *calcapi.Panel) {
 		view.note.SetWrap(true)
 		part.Add(view.title, view.note)
 
-		label := 0
-		for _, field := range section.Fields {
-			label = max(label, ui.NodeOf(thisRef.box).TextWidth(field.Label))
-		}
-		label = min(label+1, 24)
-		for _, field := range section.Fields {
-			part.Add(thisRef.makeField(field, label)...)
+		if len(section.Fields) > 0 {
+			label := 0
+			for _, field := range section.Fields {
+				label = max(label, ui.NodeOf(thisRef.box).TextWidth(field.Label))
+			}
+			// the panel's Enter and Escape: no Submit, no Cancel
+			form := widgets.NewForm()
+			form.SetButtons("", "")
+			form.RemoveCommand("form.next")
+			form.RemoveCommand("form.cancel")
+			form.RemoveCommand("form.submit")
+			form.SetLabelWidth(min(label+1, 24))
+			for _, field := range section.Fields {
+				thisRef.makeField(form, field)
+			}
+			part.Add(form)
 		}
 
 		view.rows = ui.Column()
@@ -201,42 +219,38 @@ func (thisRef *panel) make(given *calcapi.Panel) {
 	}
 }
 
-// makeField makes a field's line, and the line of its problem under it.
-func (thisRef *panel) makeField(field calcapi.Field, label int) []ui.Widget {
+// makeField adds a field to its section's form.
+func (thisRef *panel) makeField(form *widgets.Form, field calcapi.Field) {
 	view := &fieldView{panel: thisRef, field: field, committed: field.Value}
 	thisRef.fields = append(thisRef.fields, view)
-	title := widgets.NewLabel(field.Label)
-	title.SetWidth(ui.Cells(label))
-	title.SetTruncate(widgets.TruncateEnd)
-	var control ui.Widget
 	if field.Kind == calcapi.FieldSelect {
-		view.choose = widgets.NewButton("", view.openChoices)
-		control = view.choose
-	} else {
-		placeholder := field.Placeholder
-		if placeholder == "" && field.Kind == calcapi.FieldDate {
-			placeholder = "YYYY-MM-DD"
+		labels := make([]string, len(field.Options))
+		for index, option := range field.Options {
+			labels[index] = option.Label
 		}
-		view.input = widgets.NewInput(placeholder)
-		view.input.SetText(field.Value)
-		view.input.OnFocusLost(func(string) { view.commit() })
-		view.input.SetWidth(ui.Fill(1))
-		view.input.OnSubmit(func(string) {
-			// Enter commits the field; again, with nothing new to commit, it
-			// presses the primary button, as Ctrl+Enter does at once
-			if !view.commit() && thisRef.primary != "" {
-				thisRef.act(thisRef.primary, 0)
-			}
-		})
-		control = view.input
+		view.choose = widgets.NewSelectField(labels...)
+		if field.Placeholder != "" {
+			view.choose.SetPlaceholder(field.Placeholder)
+		}
+		view.choose.OnChange(func(any) { view.chosen() })
+		view.item = form.AddField(field.ID, field.Label, view.choose)
+		return
 	}
-	line := ui.Row(title, control)
-	line.SetGap(1)
-	view.problem = widgets.NewLabel("")
-	view.problem.SetTone(widgets.ToneDanger)
-	view.problem.SetMargin(ui.Edges{Left: label + 1})
-	view.problem.SetHidden(true)
-	return []ui.Widget{line, view.problem}
+	placeholder := field.Placeholder
+	if placeholder == "" && field.Kind == calcapi.FieldDate {
+		placeholder = "YYYY-MM-DD"
+	}
+	view.input = widgets.NewTextField(placeholder)
+	view.input.SetText(field.Value)
+	view.input.OnFocusLost(func(string) { view.commit() })
+	view.input.OnSubmit(func(string) {
+		// Enter commits the field; again, with nothing new to commit, it
+		// presses the primary button, as Ctrl+Enter does at once
+		if !view.commit() && thisRef.primary != "" {
+			thisRef.act(thisRef.primary, 0)
+		}
+	})
+	view.item = form.AddField(field.ID, field.Label, view.input)
 }
 
 // makeTable makes a section's table: its rows, and its footer as a last
@@ -313,9 +327,16 @@ func (thisRef *panel) update(given *calcapi.Panel) {
 		for _, field := range section.Fields {
 			fields[field.ID] = field
 		}
-		view.rows.Clear()
-		for _, row := range section.Rows {
-			view.rows.Add(&rowLine{row: row})
+		for len(view.results) < len(section.Rows) {
+			row := widgets.NewLeaderRow("", "")
+			view.results = append(view.results, row)
+			view.rows.Add(row)
+		}
+		for index, row := range view.results {
+			row.SetHidden(index >= len(section.Rows))
+			if index < len(section.Rows) {
+				showRow(row, section.Rows[index])
+			}
 		}
 		view.rows.SetHidden(len(section.Rows) == 0)
 		if view.table != nil && section.Table != nil {
@@ -379,26 +400,40 @@ func (thisRef *fieldView) set(field calcapi.Field) {
 	thisRef.field = field
 	if thisRef.choose != nil {
 		thisRef.committed = field.Value
-		title := field.Value
-		for _, option := range field.Options {
+		chosen := -1
+		for index, option := range field.Options {
 			if option.Value == field.Value {
-				title = option.Label
+				chosen = index
 			}
 		}
-		if title == "" {
-			title = field.Placeholder
+		if chosen != thisRef.choose.Index() {
+			_ = thisRef.item.SetValue(chosen) // an index of the options: never an error
 		}
-		thisRef.choose.SetTitle(title + " ▾")
 	} else if !thisRef.input.Focused() && thisRef.input.Text() != field.Value {
-		thisRef.input.SetText(field.Value)
+		_ = thisRef.item.SetValue(field.Value)
 		thisRef.committed = field.Value
 	} else if !thisRef.input.Focused() {
 		thisRef.committed = field.Value
 	}
-	if thisRef.problem.Text() != field.Error {
-		thisRef.problem.SetText(field.Error)
+	if field.Error != thisRef.problem || field.Value != thisRef.problemOf {
+		thisRef.problem, thisRef.problemOf = field.Error, field.Value
+		var problem error
+		if field.Error != "" {
+			problem = errors.New(field.Error)
+		}
+		thisRef.item.SetError(problem)
 	}
-	thisRef.problem.SetHidden(field.Error == "")
+}
+
+// chosen tells the daemon the option the person chose.
+func (thisRef *fieldView) chosen() {
+	index := thisRef.choose.Index()
+	if index < 0 || index >= len(thisRef.field.Options) {
+		return
+	}
+	value := thisRef.field.Options[index].Value
+	thisRef.committed = value
+	thisRef.setField(value)
 }
 
 // commit tells the daemon what the field holds, when it changed, and
@@ -425,58 +460,20 @@ func (thisRef *fieldView) setField(value string) {
 	})
 }
 
-// openChoices opens a select's options under its button.
-func (thisRef *fieldView) openChoices() {
-	var items []widgets.MenuItem
-	for _, option := range thisRef.field.Options {
-		value := option.Value
-		item := widgets.MenuItem{Title: widgets.EscapeMnemonic(option.Label), Run: func() {
-			thisRef.committed = value
-			thisRef.setField(value)
-			thisRef.choose.Focus()
-		}}
-		if value == thisRef.field.Value {
-			item.Icon = ui.Glyph("✓")
-		}
-		items = append(items, item)
+// showRow shows a result of a panel: its label at the left, its value at
+// the right, dots between; the answer (Strong) in bold and the accent, a
+// rounded value after ≈.
+func showRow(shown *widgets.LeaderRow, row calcapi.Row) {
+	value := row.Value
+	if row.Approximate {
+		value = "≈" + value
 	}
-	widgets.ShowMenu(thisRef.panel.view.app, items, ui.Below(thisRef.choose))
-}
-
-// rowLine is a result of a panel: its label at the left, its value at the
-// right, dots between; the answer (Strong) in bold, a rounded value after
-// ≈.
-type rowLine struct {
-	ui.Node
-	row calcapi.Row
-}
-
-func (thisRef *rowLine) Measure(constraints ui.Constraints) ui.Size {
-	width := thisRef.TextWidth(thisRef.row.Label) + thisRef.TextWidth(thisRef.row.Value) + 4
-	return constraints.Constrain(ui.Size{Width: width, Height: 1})
-}
-
-func (thisRef *rowLine) Paint(painter *ui.Painter) {
-	theme := painter.Theme()
-	width := painter.Size().Width
-	label, value := theme.Text, theme.Text
-	if thisRef.row.Strong {
-		label.Attributes |= colors.Bold
-		value = theme.Accent
-		value.Attributes |= colors.Bold
+	shown.SetLabel(row.Label)
+	shown.SetValue(value)
+	shown.SetBold(row.Strong)
+	tone := widgets.ToneNormal
+	if row.Strong {
+		tone = widgets.ToneAccent
 	}
-	shown := thisRef.row.Value
-	if thisRef.row.Approximate {
-		shown = "≈" + shown
-	}
-	end := painter.Text(0, 0, thisRef.row.Label, label)
-	room := max(width-end-2, 1)
-	if painter.Width(shown) > room {
-		shown = painter.Model().TruncateStart(shown, room, "…")
-	}
-	at := max(width-painter.Width(shown), 0)
-	if dots := at - end - 2; dots > 0 {
-		painter.Text(end+1, 0, strings.Repeat("·", dots), theme.Muted)
-	}
-	painter.Text(at, 0, shown, value)
+	shown.SetValueTone(tone)
 }

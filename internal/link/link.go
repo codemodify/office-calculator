@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/codemodify/office-calculator/calcapi"
 	client "goframework.io/app-plugin/client"
@@ -39,6 +41,33 @@ type Options struct {
 	// Failed is told why connecting stopped for good (a refusal, an
 	// address that does not parse).
 	Failed func(error)
+	// Status is told how the connection stands, in words for the person
+	// (StatusText's), each time that changes: "connecting…", "can't reach
+	// the daemon, retrying in 4s" (short: a terminal's display is 40
+	// cells), and "" once connected.
+	Status func(text string, problem bool)
+}
+
+// StatusText is a connection's status in words for the person, and
+// whether it is a problem: "" once connected, so the renderer shows
+// what it shows there otherwise (the UIs connected).
+func StatusText(status client.Status) (string, bool) {
+	switch status.Phase {
+	case client.Connecting:
+		if status.Attempt > 1 {
+			return "can't reach the daemon, retrying…", true
+		}
+		return "connecting…", false
+	case client.Waiting:
+		retry := "retrying in " + strconv.Itoa(int((status.Retry+time.Second-1)/time.Second)) + "s"
+		if status.Attempt == 0 {
+			return "lost the daemon, " + retry, true
+		}
+		return "can't reach the daemon, " + retry, true
+	case client.Closed:
+		return "not connected to the daemon", status.Err != nil
+	}
+	return "", false
 }
 
 // Start connects, again whenever the connection ends, until ctx ends, and
@@ -54,6 +83,11 @@ func Start(ctx context.Context, options Options) calcapi.Calculator {
 	}
 	connection, err := client.New(client.Options{
 		Address: options.Address, Name: options.Name, Version: options.Version, Reconnect: true,
+		Status: func(status client.Status) {
+			if options.Status != nil {
+				options.Status(StatusText(status))
+			}
+		},
 		Connected: func(ctx context.Context, _ *client.Connection) {
 			options.Connected(true)
 			<-ctx.Done()

@@ -84,13 +84,8 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   #1–#16). #1, xtend-decimal, is only the rounding, grouping and parsing
   layer: values stay `big.Rat`, so 1 ÷ 3 × 3 = 1 and the Math tab's
   fractions stay exact.
-- **Open gaps:** #17–#36 were filed 2026-11-09 against workspace f2e08a1.
-  Five of them changed how the GUI looks, until the framework catches up:
-  - #22: a tape tag naming another tab is not dimmed;
-  - #23: the value is not semibold;
-  - #24: the display has square corners;
-  - #19: large digits on terminals other than kitty;
-  - #18: no test of kitty's scaled text.
+- **Open gaps:** #17–#36 were filed 2026-11-09 against workspace f2e08a1;
+  goframework built them in round 2, and R39 (below) adopts them.
 - **State revisions:** calcapi.State.Revision exists because the answer to
   State could arrive after a newer event and overwrite it. Each UI drops
   states older than the one it shows: internal/link's `latest` in Go, and
@@ -103,7 +98,7 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   TestTheDaemonChecksTheOriginToo. Keep this.
 - **R25 (c542d86):** the WUI's proxy keeps the page's Origin;
   office-calculatord checks it again against its `origins`.
-- **R38 (2026-11-10, uncommitted):** the WUI is on networking-http-server's
+- **R38 (8ab4220):** the WUI is on networking-http-server's
   helpers (7f4a37f), its own `hosts()` and `guard()` gone:
   `Hosts(LoopbackNames(listen) + hosts)`, `SecurityHeaders("")`
   (PagePolicy; the page has no inline script, only an inline style, which
@@ -119,8 +114,50 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   listening off the loopback interface must name itself in `hosts` (New
   fails otherwise); a bad name is an error at start, not a panic. Tests
   added: TestThePage, TestNamesThatAreNot, daemon's
-  TestTheDefaultOriginsAreTheWebUIs. Ledger R38 can move to Closed once
+  TestTheDefaultOriginsAreTheWebUIs. Ledger R38 can move to Closed: it is
   committed.
+
+- **R39 and R16 (2026-11-10, uncommitted):** round 2 of the framework
+  adopted, every UI checked:
+  - engine: the display's numbers are xtend-decimal's exponent form,
+    `Notation{Group, Exponent: "e", ExponentPlus: true, WholeDigits,
+    MantissaDigits: 12}`; `scientific()`, `wide()` and the float64 detour
+    are gone, and `group()` is `Notation{Group: ","}.GroupDigits`
+    (`thousands`). The calculator's own rule stays here: a whole part has
+    at most 22 characters, a minus one of them (`displayWidth`;
+    WholeDigits 22 for a positive exact number, 21 for a negative one or
+    a float64). Auto mode still rounds to 12 places and trims; through
+    `Digits(Precision())` its exponent's digits round half up (`// R7`:
+    an "at most n places" Rounding would replace that). What changed,
+    checked against the old code over 139,904 cases: the exponent's 12
+    digits now round as the settings round (Up, Down; before always
+    through float64), and a negative auto value carried to 22 digits is
+    written with an exponent (before, 23 characters). Typed numbers with
+    an exponent are now grouped before the e (12,345e3), as 12,345.5e3
+    already was. Dates: `timex.PeriodBetween` and `timex.Workdays(DateOf,
+    DateOf, DaysFrom(Monday, Friday))` in place of DatesSpan and
+    DatesWorkdays: the same over 2.4 million date pairs.
+  - gui: the display is a `widgets.FieldBox` (the look's well: rounded in
+    Adwaita, Breeze and Fluent, checked offscreen), the value
+    `style.WeightSemibold`, the tape's tag `DetailTone = ToneMuted`, no
+    RequestLayout before the status's SetText (TestConnectionStatus
+    checks the label follows its text).
+  - tui: the panel's fields are a `widgets.Form` per section (no buttons;
+    form.next, form.cancel and form.submit removed, so Enter and Escape
+    stay the panel's), `TextField`s and `SelectField`s told through
+    OnChange (Left, Right and first letters choose again), the daemon's
+    problems through `FormItem.SetError`; results are `LeaderRow`s; the
+    value is `widgets.Digits` (hexadecimal and an exponent now large too,
+    in heavy lines). TestScaledValue reads OSC 66 cells through
+    terminaltest's Cell.Scale/Part. Cost, to ask the framework for (see
+    the report of 2026-11-10): a Form puts a blank row between fields and
+    its own ScrollView takes a column inside the panel's.
+  - all three UIs: the connection's status from app-plugin's
+    `client.Options.Status` and app-client-typescript's `onStatus`,
+    in words from internal/link's `StatusText` (the page has the same in
+    `statusText`): "connecting…", "can't reach the daemon, retrying in
+    4s", "lost the daemon, retrying in 1s". The page rebuilt with
+    wui/web/build.sh (offline).
 
 ## checking for framework changes
 

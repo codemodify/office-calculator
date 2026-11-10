@@ -5,26 +5,32 @@ import (
 	"strings"
 
 	"github.com/codemodify/office-calculator/calcapi"
-	"goframework.io/terminal-colors"
 	ui "goframework.io/terminal-ui"
+	widgets "goframework.io/terminal-ui-widgets"
 )
 
 // display is the calculator's screen: the status (M, GT, the tab's
-// indicators, the renderers connected), the expression typed, the value
-// three rows high (scaled by the terminal, or in big digits), or in a line
-// of text where it does not fit, and the tab's readouts under it. It
+// indicators, how the connection stands or the renderers connected), the
+// expression typed, the value three rows high (widgets.Digits: scaled by
+// the terminal, or in its font of box-drawing lines), or in a line of text
+// where it does not fit, and the tab's readouts under it. It
 // takes the focus, so that text pasted into the terminal is typed into the
 // calculator, and holds the keypad's keys (view.bindKeys).
 type display struct {
 	ui.Node
 	state     calcapi.State
-	connected bool
-	known     bool // a connection was made, or ended: before, it is being made
+	value     *widgets.Digits
+	link      string // how the connection stands, "" once connected (link.StatusText)
+	linkWrong bool   // and whether that is a problem
 	paste     func(text string)
 }
 
 func newDisplay(paste func(string)) *display {
-	made := &display{paste: paste}
+	made := &display{paste: paste, link: "connecting…"}
+	made.value = widgets.NewDigits("")
+	made.value.SetAlign(ui.End)
+	made.value.SetBold(true)
+	made.Add(made.value)
 	made.SetFocusable(true)
 	made.SetTabStop(true)
 	made.SetSelectable(true)
@@ -34,14 +40,20 @@ func newDisplay(paste func(string)) *display {
 func (thisRef *display) set(state calcapi.State) {
 	grown := len(state.Readouts) != len(thisRef.state.Readouts)
 	thisRef.state = state
+	value := state.Display
+	if state.Approximate {
+		value = "≈" + value
+	}
+	thisRef.value.SetText(value)
 	if grown {
 		thisRef.Relayout()
 	}
 	thisRef.Invalidate()
 }
 
-func (thisRef *display) setConnected(connected bool) {
-	thisRef.connected, thisRef.known = connected, true
+// setLink shows how the connection stands (link.StatusText's words).
+func (thisRef *display) setLink(text string, problem bool) {
+	thisRef.link, thisRef.linkWrong = text, problem
 	thisRef.Invalidate()
 }
 
@@ -51,6 +63,12 @@ const displayRows = 6
 
 func (thisRef *display) Measure(constraints ui.Constraints) ui.Size {
 	return constraints.Constrain(ui.Size{Width: 34, Height: displayRows + len(thisRef.state.Readouts)})
+}
+
+// Arrange puts the value in its three rows, under the status and the
+// expression.
+func (thisRef *display) Arrange(content ui.Rect) {
+	ui.Place(thisRef.value, ui.Rect{X: content.X, Y: content.Y + 2, Width: content.Width, Height: min(3, max(content.Height-2, 0))})
 }
 
 func (thisRef *display) Paint(painter *ui.Painter) {
@@ -76,12 +94,14 @@ func (thisRef *display) Paint(painter *ui.Painter) {
 	painter.Text(0, 0, strings.Join(left, "  "), accent)
 	status := strings.Join(right, "  ")
 	switch {
-	case !thisRef.known:
-		status = "connecting…"
-		painter.Text(max(width-painter.Width(status), 0), 0, status, muted)
-	case !thisRef.connected:
-		status = "● office-calculatord is not running"
+	case thisRef.link != "" && thisRef.linkWrong:
+		status = "● " + thisRef.link
+		if painter.Width(status) > width {
+			status = painter.Model().Truncate(thisRef.link, width, "…")
+		}
 		painter.Text(max(width-painter.Width(status), 0), 0, status, theme.Error)
+	case thisRef.link != "":
+		painter.Text(max(width-painter.Width(thisRef.link), 0), 0, thisRef.link, muted)
 	default:
 		if state.Clients > 1 {
 			status = "● " + strconv.Itoa(state.Clients) + " UIs  " + status
@@ -96,28 +116,6 @@ func (thisRef *display) Paint(painter *ui.Painter) {
 	}
 	painter.Text(max(width-painter.Width(expression), 0), 1, expression, muted)
 
-	// the value: three rows high where the terminal scales text (kitty)
-	// and it fits; else in big digits where they have its characters and
-	// it fits; else in a line of bold text (a base's letters, an
-	// exponent's e)
-	value := state.Display
-	if state.Approximate {
-		value = "≈" + value
-	}
-	style := text
-	style.Attributes |= colors.Bold
-	if scaled := painter.Width(value) * 3; painter.ScalesText() && scaled <= width {
-		painter.ScaledText(width-scaled, 2, value, style, 3)
-	} else if rows, ok := big(value); ok && painter.Width(rows[0]) <= width {
-		for y, row := range rows {
-			painter.Text(width-painter.Width(row), 2+y, row, style)
-		}
-	} else {
-		if w := painter.Width(value); w > width {
-			value = painter.Model().TruncateStart(value, width, "…")
-		}
-		painter.Text(max(width-painter.Width(value), 0), 3, value, style)
-	}
 	if state.Error != "" {
 		painter.Text(max(width-painter.Width(state.Error), 0), 5, state.Error, theme.Error)
 	}
@@ -142,38 +140,4 @@ func (thisRef *display) Handle(event ui.Event) bool {
 		return true
 	}
 	return false
-}
-
-// glyphs are the big digits, three rows each, drawn with the box lines.
-var glyphs = map[rune][3]string{
-	'0': {"┌─┐", "│ │", "└─┘"},
-	'1': {" ╶┐", "  │", "  ╵"},
-	'2': {"╶─┐", "┌─┘", "└─╴"},
-	'3': {"╶─┐", " ─┤", "╶─┘"},
-	'4': {"╷ ╷", "└─┤", "  ╵"},
-	'5': {"┌─╴", "└─┐", "╶─┘"},
-	'6': {"┌─╴", "├─┐", "└─┘"},
-	'7': {"╶─┐", "  │", "  ╵"},
-	'8': {"┌─┐", "├─┤", "└─┘"},
-	'9': {"┌─┐", "└─┤", "╶─┘"},
-	'.': {" ", " ", "."},
-	',': {" ", " ", ","},
-	'−': {"   ", "╶─╴", "   "},
-	'≈': {"   ", "≈  ", "   "},
-}
-
-// big is text in the big digits; false where it holds a character they
-// have none for (an exponent's e).
-func big(text string) ([3]string, bool) {
-	var rows [3]string
-	for _, r := range text {
-		glyph, ok := glyphs[r]
-		if !ok {
-			return rows, false
-		}
-		for y := range rows {
-			rows[y] += glyph[y]
-		}
-	}
-	return rows, true
 }

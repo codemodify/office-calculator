@@ -282,35 +282,8 @@ func datesInRange(day time.Time) bool { return day.Year() >= 1 && day.Year() <= 
 // February (goframework's xtend-time).
 func DatesAddMonths(day time.Time, months int) time.Time { return timex.AddMonths(day, months) }
 
-// DatesSpan is the time from one date to a later one in whole years,
-// months and days, a month being from a day to the same day of the next
-// month (or its last day): 2026-01-31 to 2026-02-28 is 1 month.
-func DatesSpan(from, to time.Time) (years, months, days int) {
-	total := (to.Year()-from.Year())*12 + int(to.Month()) - int(from.Month())
-	if DatesAddMonths(from, total).After(to) {
-		total--
-	}
-	days = timex.DaysBetween(DatesAddMonths(from, total), to)
-	return total / 12, total % 12, days
-}
-
 // datesWorkweek are the workdays.
 var datesWorkweek = timex.DaysFrom(time.Monday, time.Friday)
-
-// DatesWorkdays is the number of Mondays to Fridays from one date up to,
-// not including, a later one.
-func DatesWorkdays(from, to time.Time) int64 {
-	days := datesDays(from, to)
-	count := days / 7 * 5
-	weekday := from.Weekday()
-	for rest := days % 7; rest > 0; rest-- {
-		if datesWorkweek.Has(weekday) {
-			count++
-		}
-		weekday = (weekday + 1) % 7
-	}
-	return count
-}
 
 func datesPlural(core *Core, n int64, one string) string {
 	text := core.Format(Int(n)) + " " + one
@@ -338,20 +311,20 @@ func (thisRef *Dates) between() datesWork {
 		sign, start, end = -1, to, from
 	}
 	days := datesDays(start, end)
-	years, months, rest := DatesSpan(start, end)
+	span := timex.PeriodBetween(start, end)
 	minus := ""
 	if sign < 0 {
 		minus = "−"
 	}
 	var parts []string
-	if years != 0 {
-		parts = append(parts, datesPlural(core, int64(years), "year"))
+	if span.Years != 0 {
+		parts = append(parts, datesPlural(core, int64(span.Years), "year"))
 	}
-	if months != 0 {
-		parts = append(parts, datesPlural(core, int64(months), "month"))
+	if span.Months != 0 {
+		parts = append(parts, datesPlural(core, int64(span.Months), "month"))
 	}
-	if rest != 0 || len(parts) == 0 {
-		parts = append(parts, datesPlural(core, int64(rest), "day"))
+	if span.Days != 0 || len(parts) == 0 {
+		parts = append(parts, datesPlural(core, int64(span.Days), "day"))
 	}
 	weeks := datesPlural(core, sign*(days/7), "week")
 	if days%7 != 0 {
@@ -362,7 +335,7 @@ func (thisRef *Dates) between() datesWork {
 		{Label: "Difference", Value: minus + strings.Join(parts, ", ")},
 		{Label: "Total days", Value: core.Format(total), Strong: true},
 		{Label: "Weeks", Value: weeks},
-		{Label: "Workdays", Value: core.Format(Int(sign * DatesWorkdays(start, end)))},
+		{Label: "Workdays", Value: core.Format(Int(sign * int64(timex.Workdays(timex.DateOf(start), timex.DateOf(end), datesWorkweek))))},
 		{Label: "Hours", Value: core.Format(Int(sign * days * 24))},
 		{Label: "Weekdays", Value: from.Weekday().String() + " to " + to.Weekday().String()},
 	}
@@ -576,7 +549,7 @@ func DatesClock(seconds Number) string {
 	fraction := new(big.Rat).Sub(r, new(big.Rat).SetInt(whole))
 	minutes, secs := new(big.Int).QuoRem(whole, big.NewInt(60), new(big.Int))
 	hours, mins := new(big.Int).QuoRem(minutes, big.NewInt(60), new(big.Int))
-	text := sign + group(hours.String()) + ":" + datesTwo(int(mins.Int64())) + ":" + datesTwo(int(secs.Int64()))
+	text := sign + thousands.GroupDigits(hours.String()) + ":" + datesTwo(int(mins.Int64())) + ":" + datesTwo(int(secs.Int64()))
 	if fraction.Sign() != 0 {
 		decimals := Format(Number{rat: fraction}, calcapi.Auto, false)
 		text += strings.TrimPrefix(decimals, "0")

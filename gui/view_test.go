@@ -14,6 +14,8 @@ import (
 	"github.com/codemodify/office-calculator/engine"
 	"github.com/codemodify/office-calculator/internal/service"
 	ui "goframework.io/desktop-ui"
+	widgets "goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/widget"
 )
@@ -37,6 +39,7 @@ func start(t *testing.T) (*ui.Application, *ui.Window, *view) {
 	t.Cleanup(cancel)
 	thisRef.start(ctx)
 	window.SetContent(thisRef.build())
+	thisRef.screen.setLink("", false) // as link.Start tells it once connected
 	thisRef.connected(true)
 	calculator.Connected(+1)
 	wait(t, application, func() bool { return thisRef.state.Clients == 1 && len(thisRef.modes) == 9 && thisRef.mode.ID != "" })
@@ -371,4 +374,32 @@ func TestTapeToggle(t *testing.T) {
 	frame(t, application, window, "gui-tape-shown.png")
 	thisRef.key(widget.KeyEvent{Key: platform.KeyT, Rune: 't', Mods: platform.ModCtrl})
 	wait(t, application, func() bool { return !thisRef.state.Settings.Tape && strings.HasSuffix(thisRef.built, "false") })
+}
+
+// The connection's status shows on the display, in full as it grows and
+// shrinks: Label.SetText lays the row out again (R1), and the display says
+// why it waits rather than "connecting…" for ever (R9).
+func TestConnectionStatus(t *testing.T) {
+	application, _, thisRef := start(t)
+	status := thisRef.screen.status
+	for _, step := range []struct {
+		text    string
+		problem bool
+		tone    widgets.LabelTone
+	}{
+		{"connecting…", false, widgets.ToneMuted},
+		{"can't reach the daemon, retrying in 4s", true, widgets.ToneDanger},
+		{"connecting…", false, widgets.ToneMuted},
+	} {
+		thisRef.screen.setLink(step.text, step.problem)
+		for range 3 {
+			application.PumpOnce()
+		}
+		want := status.Measure(layout.Unbounded()).X
+		if status.Text != step.text || status.Tone != step.tone || status.Bounds().Dx() < want-0.5 {
+			t.Errorf("%q: shown %q, tone %v, %.1f wide of %.1f", step.text, status.Text, status.Tone, status.Bounds().Dx(), want)
+		}
+	}
+	thisRef.screen.setLink("", false)
+	wait(t, application, func() bool { return status.Text == "" })
 }

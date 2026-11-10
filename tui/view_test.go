@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,8 +20,8 @@ import (
 // start runs the view against the daemon's calculator in this process, as
 // a renderer connected to it, showing the tab given; change, when given,
 // changes each state before the view is told it.
-func start(t *testing.T, mode string, change func(*calcapi.State)) (*uitest.Driver, *view) {
-	driver := uitest.NewDriver(t, uitest.Size(110, 34), uitest.WithOptions(ui.Options{Mouse: ui.MouseAll}))
+func start(t *testing.T, mode string, change func(*calcapi.State), options ...uitest.Option) (*uitest.Driver, *view) {
+	driver := uitest.NewDriver(t, append([]uitest.Option{uitest.Size(110, 34), uitest.WithOptions(ui.Options{Mouse: ui.MouseAll})}, options...)...)
 	thisRef := &view{app: driver.App, ctx: context.Background()}
 	calculator := service.New(engine.Saved{}, func(state calcapi.State) {
 		if change != nil {
@@ -30,7 +31,7 @@ func start(t *testing.T, mode string, change func(*calcapi.State)) (*uitest.Driv
 	}, nil)
 	thisRef.calculator = calculator
 	driver.Start(thisRef.build())
-	thisRef.display.setConnected(true)
+	thisRef.display.setLink("", false) // as link.Start tells it once connected
 	thisRef.fetchModes()
 	calculator.Connected(+1)
 	driver.Wait(func() bool { return thisRef.state.Clients == 1 })
@@ -157,7 +158,7 @@ func TestMathSolver(t *testing.T) {
 		t.Errorf("what was typed into the fields reached the keypad: %q %q", thisRef.state.Expression, thisRef.state.Display)
 	}
 	screen := driver.Screen()
-	for _, want := range []string{"Solve", "ax² + bx + c = 0 ▾", "discriminant", "x₁", "x₂"} {
+	for _, want := range []string{"Solve", "ax² + bx + c = 0", "▾", "discriminant", "x₁", "x₂"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("%q not shown:\n%s", want, screen)
 		}
@@ -172,8 +173,16 @@ func TestMathSolver(t *testing.T) {
 	// the select's menu: the linear equation, two fields
 	thisRef.panel.fields[0].focus()
 	driver.Press("enter")
-	driver.Press("home", "enter")
+	driver.Press("up", "enter") // the menu opens on the equation chosen
 	driver.Wait(func() bool { return len(thisRef.panel.fields) == 3 })
+	// and SelectField's keys: Right the next equation, a letter the next
+	// beginning with it, each told to the daemon as chosen (R3)
+	thisRef.panel.fields[0].focus()
+	driver.Press("right")
+	driver.Wait(func() bool { return len(thisRef.panel.fields) == 4 })
+	thisRef.panel.fields[0].focus()
+	driver.Press("a")
+	driver.Wait(func() bool { return thisRef.state.Panel != nil && len(thisRef.panel.fields) == 7 }) // the two equations in x and y
 }
 
 // TestDisabled presses a key the state says does nothing now: neither its
@@ -389,4 +398,87 @@ func TestFieldCommitsAsLeft(t *testing.T) {
 	if !thisRef.panel.fields[2].choose.Focused() {
 		t.Errorf("the focus is not on the next field")
 	}
+}
+
+// A field's problem, the daemon's, shows under it (FormItem.SetError, R3),
+// stays while the person types, and goes once the value is put right.
+func TestFieldProblem(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeDates, nil)
+	driver.Wait(func() bool { return len(thisRef.panel.fields) >= 3 })
+	var from *fieldView
+	for _, field := range thisRef.panel.fields {
+		if field.field.ID == "between-from" {
+			from = field
+		}
+	}
+	if from == nil {
+		t.Fatalf("no From field")
+	}
+	from.focus()
+	from.input.SetText("")
+	driver.Type("2026-13-01")
+	driver.Press("enter")
+	driver.Wait(func() bool { return from.item.Err() != nil })
+	problem := from.item.Err().Error()
+	if screen := driver.Screen(); !strings.Contains(screen, strings.ToUpper(problem[:1])+problem[1:]) {
+		t.Fatalf("%q not shown:\n%s", problem, screen)
+	}
+	screenshot(t, driver, "tui-field-problem.txt")
+	from.input.SetText("2026-12-01")
+	driver.Press("enter")
+	driver.Wait(func() bool { return from.field.Error == "" && from.item.Err() == nil })
+}
+
+// Where the terminal scales text (kitty's OSC 66), the value is drawn three
+// times as large: the test terminal keeps each character's scale (R11),
+// and the display's three rows hold it, right-aligned (R10's Digits).
+func TestScaledValue(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil, uitest.WithCapabilities(input.Capabilities{TextSizing: input.TextSizingScaled}))
+	if !driver.App.ScalesText() {
+		t.Fatal("the terminal does not scale text")
+	}
+	driver.Type("1250+3")
+	driver.Wait(func() bool { return thisRef.state.Display == "1,253" })
+	driver.Settle()
+	area := ui.NodeOf(thisRef.display).Bounds()
+	var shown strings.Builder
+	right := 0
+	for x := area.X; x < area.X+area.Width; x++ {
+		cell := driver.Cell(x, area.Y+2)
+		if cell.Scale == 0 && cell.Text != "" && cell.Text != " " {
+			t.Errorf("(%d, %d) %q is not scaled", x, area.Y+2, cell.Text)
+		}
+		if cell.Scale > 0 {
+			if cell.Scale != 3 {
+				t.Errorf("(%d, %d) scaled %d times, want 3", x, area.Y+2, cell.Scale)
+			}
+			if cell.Part == (image.Point{}) {
+				shown.WriteString(cell.Text)
+			}
+			right = x
+		}
+	}
+	if shown.String() != "1,253" {
+		t.Errorf("scaled %q, want 1,253:\n%s", shown.String(), driver.Screen())
+	}
+	if below := driver.Cell(right, area.Y+4); below.Scale != 3 || below.Part.Y != 2 {
+		t.Errorf("the value's bottom row: %+v", below)
+	}
+	// it ends where the status line does, at the display's right
+	status := area.X + area.Width - 1
+	for status > area.X && strings.TrimSpace(driver.Cell(status, area.Y).Text) == "" {
+		status--
+	}
+	if last := driver.Cell(right, area.Y+2); right != status || last.Part.X != 2 {
+		t.Errorf("the value ends at %d (%+v), the status at %d", right, last, status)
+	}
+}
+
+// The display says how the connection stands until it is made (R9).
+func TestConnectionStatus(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil)
+	driver.App.Do(func() { thisRef.display.setLink("can't reach the daemon, retrying in 4s", true) })
+	driver.Wait(func() bool { return strings.Contains(driver.Screen(), "● can't reach the daemon, retrying in 4s") })
+	driver.App.Do(func() { thisRef.display.setLink("", false) })
+	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "can't reach") })
 }

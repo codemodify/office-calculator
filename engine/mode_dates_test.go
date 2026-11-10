@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/codemodify/office-calculator/calcapi"
+	timex "goframework.io/xtend-time"
 )
 
 // newDatesTest is the tab with the clock at 2026-11-03 (a Tuesday).
@@ -113,6 +114,20 @@ func TestDatesAddMonths(t *testing.T) {
 	}
 }
 
+// workdays is the Workdays row's count, as between() asks xtend-time for it.
+func workdays(from, to time.Time) int64 {
+	return int64(timex.Workdays(timex.DateOf(from), timex.DateOf(to), datesWorkweek))
+}
+
+// trim drops a decimal part's trailing zeros, and its point when nothing is
+// left of it.
+func trim(text string) string {
+	if !strings.Contains(text, ".") {
+		return text
+	}
+	return strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
+}
+
 func TestDatesSpanAndWorkdays(t *testing.T) {
 	cases := []struct {
 		from, to          string
@@ -130,11 +145,11 @@ func TestDatesSpanAndWorkdays(t *testing.T) {
 	}
 	for _, c := range cases {
 		from, to := mustDate(t, c.from), mustDate(t, c.to)
-		years, months, days := DatesSpan(from, to)
-		if years != c.years || months != c.months || days != c.ds {
-			t.Errorf("%s to %s: %d y %d m %d d, want %d %d %d", c.from, c.to, years, months, days, c.years, c.months, c.ds)
+		span := timex.PeriodBetween(from, to)
+		if span.Years != c.years || span.Months != c.months || span.Days != c.ds {
+			t.Errorf("%s to %s: %+v, want %d %d %d", c.from, c.to, span, c.years, c.months, c.ds)
 		}
-		if got := DatesWorkdays(from, to); got != c.workdays {
+		if got := workdays(from, to); got != c.workdays {
 			t.Errorf("%s to %s: %d workdays, want %d", c.from, c.to, got, c.workdays)
 		}
 	}
@@ -148,7 +163,7 @@ func TestDatesSpanAndWorkdays(t *testing.T) {
 				want++
 			}
 		}
-		if got := DatesWorkdays(from, to); got != want {
+		if got := workdays(from, to); got != want {
 			t.Errorf("%d days: %d workdays, want %d", n, got, want)
 		}
 	}

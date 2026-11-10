@@ -4,7 +4,7 @@
 // shows the state the daemon publishes (the tabs, the display, the keypad
 // and the panel of the tab shown, the tape), and passes on what is done.
 
-import { connect, NotConnectedError } from "app-client-typescript";
+import { connect, NotConnectedError, type Status } from "app-client-typescript";
 import { calculatorEvents, newCalculator, StateEvent } from "./calcapi.ts";
 import type { Calculator, Entry, Key, Keypad, Mode, Settings, State } from "./calcapi.ts";
 import { isField, PanelView } from "./panel.ts";
@@ -15,8 +15,9 @@ let calculator: Calculator | undefined;
 let modes: Mode[] = [];
 let mode: Mode | undefined; // the tab shown, whose keypad is drawn
 let state: State | undefined;
-let connected = false;
-let tried = false; // a connection was made or failed: before, it is being made
+// how the connection stands, "" once connected, and whether that is a
+// problem: the words internal/link's StatusText gives the Go UIs (R9)
+let link = { text: "connecting…", problem: false };
 let lastNotice = "";
 const buttons = new Map<string, HTMLButtonElement>();
 const tabs = new Map<string, HTMLButtonElement>();
@@ -29,7 +30,7 @@ function call(work: (c: Calculator) => Promise<unknown>): void {
 		try {
 			await work(calculator);
 		} catch (error) {
-			toast(error instanceof NotConnectedError ? "office-calculatord is not running" : String(error));
+			toast(error instanceof NotConnectedError ? "not connected to the daemon" : String(error));
 		}
 	});
 }
@@ -350,18 +351,28 @@ function renderTape(lines: Entry[], current: string): void {
 	list.scrollTop = list.scrollHeight;
 }
 
+// statusText is a connection's status in words for the person, as
+// internal/link's StatusText has them: "" once connected.
+function statusText(status: Status): { text: string; problem: boolean } {
+	switch (status.phase) {
+		case "connecting":
+			return status.attempt > 1
+				? { text: "can't reach the daemon, retrying…", problem: true }
+				: { text: "connecting…", problem: false };
+		case "waiting": {
+			const retry = `retrying in ${Math.ceil((status.retryIn ?? 0) / 1000)}s`;
+			return { text: status.attempt === 0 ? `lost the daemon, ${retry}` : `can't reach the daemon, ${retry}`, problem: true };
+		}
+		case "closed":
+			return { text: "not connected to the daemon", problem: status.error !== undefined };
+	}
+	return { text: "", problem: false };
+}
+
 function renderStatus(): void {
 	const status = $("status");
-	status.classList.toggle("offline", tried && !connected);
-	if (!tried) {
-		status.textContent = "connecting…";
-		return;
-	}
-	if (!connected) {
-		status.textContent = "office-calculatord is not running";
-		return;
-	}
-	status.textContent = state && state.clients > 1 ? `${state.clients} UIs` : "";
+	status.classList.toggle("offline", link.problem);
+	status.textContent = link.text || (state && state.clients > 1 ? `${state.clients} UIs` : "");
 }
 
 let toastTimer = 0;
@@ -384,7 +395,9 @@ function start(): void {
 		reconnect: true,
 		onConnected: (connection) => {
 			calculator ??= newCalculator(connection);
-			connected = tried = true;
+		},
+		onStatus: (status) => {
+			link = statusText(status);
 			renderStatus();
 		},
 		// at each connection the tabs and the calculator as they are now, read
@@ -395,17 +408,6 @@ function start(): void {
 			mode = undefined;
 			buildTabs();
 			render(await calculator.State());
-		},
-		onDisconnected: () => {
-			connected = false;
-			renderStatus();
-		},
-		// told of each try that fails while there is no connection: the server
-		// is up (it served the page), office-calculatord is not
-		report: () => {
-			if (connected) return;
-			tried = true;
-			renderStatus();
 		},
 		events: calculatorEvents({ [StateEvent]: (next) => modes.length && render(next) }),
 	}).catch((error) => toast(String(error))); // refused

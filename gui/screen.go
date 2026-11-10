@@ -16,14 +16,15 @@ import (
 // an error under it, then the readouts (a value in every base, a fraction,
 // an item count) as lines of a label and a value.
 //
-// Its lines are labels in a box of the field's ground: the value 2.6 times
-// the body text (Label.Scale), each line too long cut at its start, its
-// end (the latest typed, a number's last digits) kept in sight.
+// Its lines are labels in a text field's well (the look's field ground,
+// border and corners, R16), the value semibold at 2.6 times the body
+// text (Label.Scale, Label.Weight), each line too long cut at its start,
+// its end (the latest typed, a number's last digits) kept in sight.
 type screen struct {
-	*widgets.Box
+	*widgets.FieldBox
 	state     calcapi.State
-	connected bool
-	known     bool // a connection was made, or ended: before, it is being made
+	link      string // how the connection stands, "" once connected (link.StatusText)
+	linkWrong bool   // and whether that is a problem
 
 	indicators *widgets.FlexBox
 	status     *widgets.Label
@@ -45,15 +46,18 @@ func newScreen() *screen {
 
 	made.expression = endLabel(widgets.ToneMuted)
 	made.value = endLabel(widgets.ToneNormal)
-	made.value.Scale = 2.6
+	made.value.Scale, made.value.Weight = 2.6, style.WeightSemibold
 	made.problem = endLabel(widgets.ToneDanger)
 	made.readouts = widgets.NewGrid()
 	made.readouts.ColGap, made.readouts.RowGap = 12, 2
 	made.readouts.Cols = []widgets.Track{widgets.Auto(), widgets.Flex(1)}
 
 	lines := widgets.NewColumn(top, made.expression, made.value, made.problem, made.readouts).WithGap(4)
-	made.Box = widgets.NewBox(widgets.BackgroundField, lines).WithRules(style.EdgeTop | style.EdgeBottom | style.EdgeLeft | style.EdgeRight)
-	made.Box.WithPadding(12, 12, 12, 12)
+	made.link = "connecting…"
+	// the well's own room is the look's, for a line of text: the display's
+	// lines keep 12 from its edges, as they did in a Box
+	room := widgets.NewBox(widgets.BackgroundNone, lines).WithPadding(8, 12, 8, 12)
+	made.FieldBox = widgets.NewFieldBox(nil, room, nil)
 	made.SetAccessibleName("Display")
 	made.showStatus()
 	return made
@@ -116,24 +120,23 @@ func sameReadouts(a, b []calcapi.Readout) bool {
 	return slices.EqualFunc(a, b, func(one, other calcapi.Readout) bool { return one.Label == other.Label && one.Mono == other.Mono })
 }
 
-func (thisRef *screen) setConnected(connected bool) {
-	thisRef.connected, thisRef.known = connected, true
+// setLink shows how the connection stands (link.StatusText's words).
+func (thisRef *screen) setLink(text string, problem bool) {
+	thisRef.link, thisRef.linkWrong = text, problem
 	thisRef.showStatus()
 }
 
-// showStatus shows the connection on the right of the indicators.
+// showStatus shows the connection on the right of the indicators: how it
+// stands until it is made, then the UIs connected.
 func (thisRef *screen) showStatus() {
-	status, tone := "", widgets.ToneMuted
+	status, tone := thisRef.link, widgets.ToneMuted
 	switch {
-	case !thisRef.known:
-		status = "connecting…"
-	case !thisRef.connected:
-		status, tone = "office-calculatord is not running", widgets.ToneDanger
+	case status != "":
+		if thisRef.linkWrong {
+			tone = widgets.ToneDanger
+		}
 	case thisRef.state.Clients > 1:
 		status = strconv.Itoa(thisRef.state.Clients) + " UIs"
-	}
-	if status != thisRef.status.Text {
-		thisRef.status.RequestLayout() // the indicators' room is what it leaves
 	}
 	thisRef.status.Tone = tone
 	thisRef.status.SetText(status)

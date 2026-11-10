@@ -78,6 +78,7 @@ func run(given *flags) error {
 		Address: address, Name: "desktop", Version: Version,
 		State:     func(state calcapi.State) { application.Post(func() { view.show(state) }) },
 		Connected: func(connected bool) { application.Post(func() { view.connected(connected) }) },
+		Status:    func(text string, problem bool) { application.Post(func() { view.screen.setLink(text, problem) }) },
 		Failed:    func(err error) { application.Post(func() { view.toast(err.Error()) }) },
 	})
 	view.start(ctx)

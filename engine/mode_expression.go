@@ -605,15 +605,7 @@ func (thisRef *Expression) shown() string {
 			}
 			text := t.text
 			if thisRef.core.settings.Grouping {
-				whole, fraction, point := strings.Cut(text, ".")
-				if strings.Trim(whole, "-") != "" {
-					text = group(whole)
-				} else {
-					text = whole
-				}
-				if point {
-					text += "." + fraction
-				}
+				text = thousands.GroupDigits(text) // 1,234.5 and 12,345e3 as typed
 			}
 			out.WriteString(Shown(text))
 		case tokenOperator:

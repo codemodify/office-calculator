@@ -95,8 +95,9 @@ result back into the expression. Each UI also has:
 - thousands separators on or off (`Ctrl+G` in the TUI).
 
 All UIs are clients of the same daemon. The status line shows how many
-are connected, and "office-calculatord is not running" when it is
-away (the web page too, opened while it is away). They connect again by themselves when it comes back.
+are connected, and while it is away why and for how long they wait,
+"can't reach the daemon, retrying in 4s" (the web page too, opened while
+it is away). They connect again by themselves when it comes back.
 
 # compared
 

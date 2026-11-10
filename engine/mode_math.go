@@ -98,7 +98,7 @@ func (thisRef *mathView) fraction(n Number, mixed bool) string {
 	return Shown(num.String()) + "/" + den.String()
 }
 
-func groupInt(n *big.Int) string { return group(n.String()) }
+func groupInt(n *big.Int) string { return thousands.GroupDigits(n.String()) }
 
 func (thisRef *mathView) fill(state *calcapi.State, value Number, ok bool) {
 	state.Indicators = append(state.Indicators, []string{"DECIMAL", "FRACTION", "MIXED"}[thisRef.as])

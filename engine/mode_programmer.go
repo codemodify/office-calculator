@@ -812,7 +812,7 @@ func (thisRef *Programmer) digits(x *big.Int, base int, grouped bool) string {
 	if base == 10 {
 		text := x.String()
 		if thisRef.core.settings.Grouping {
-			text = group(text)
+			text = thousands.GroupDigits(text)
 		}
 		return Shown(text)
 	}

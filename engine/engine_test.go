@@ -109,6 +109,34 @@ func TestFormat(t *testing.T) {
 	if got := Format(Float(1e30), calcapi.Auto, true); got != "1e+30" {
 		t.Errorf("1e30: %s", got)
 	}
+	// 22 characters of whole part at most, a minus one of them; then 12
+	// digits and an exponent, rounded as the settings round
+	for _, c := range []struct {
+		value    string
+		places   int
+		rounding string
+		want     string
+	}{
+		{"1234567890123456789012", calcapi.Auto, calcapi.RoundHalfUp, "1,234,567,890,123,456,789,012"},
+		{"-123456789012345678901", calcapi.Auto, calcapi.RoundHalfUp, "−123,456,789,012,345,678,901"},
+		{"-1234567890123456789012", calcapi.Auto, calcapi.RoundHalfUp, "−1.23456789012e+21"},
+		{"12345678901234567890123", 2, calcapi.RoundHalfUp, "1.23456789012e+22"},
+		{"12345678901234567890123", 2, calcapi.RoundUp, "1.23456789013e+22"},
+		{"99999999999999999999999", 0, calcapi.RoundDown, "9.99999999999e+22"},
+		{"15000000000000000000000000", 0, calcapi.RoundHalfUp, "1.5e+25"},
+		{"-999999999999999999999.9999999999995", calcapi.Auto, calcapi.RoundHalfUp, "−1e+21"}, // carried to 22 digits and its minus
+		{"0.0000000000004", calcapi.Auto, calcapi.RoundHalfUp, "4e-13"},
+		{"-0.00000000000000012345678901234", calcapi.Auto, calcapi.RoundHalfUp, "−1.23456789012e-16"},
+		{"0.0000000000004", 2, calcapi.RoundHalfUp, "0.00"},
+	} {
+		value, ok := ParseNumber(c.value)
+		if !ok {
+			t.Fatalf("%s: not a number", c.value)
+		}
+		if got := Shown(FormatRounded(value, c.places, c.rounding, true)); got != c.want {
+			t.Errorf("%s to %d places, %s: %s, want %s", c.value, c.places, c.rounding, got, c.want)
+		}
+	}
 }
 
 // press presses keys, each a key's ID, separated by spaces.

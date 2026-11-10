@@ -81,13 +81,11 @@ func run(given *flags) error {
 		Address: address, Name: "terminal", Version: Version,
 		State: func(state calcapi.State) { app.Do(func() { view.show(state) }) },
 		Connected: func(connected bool) {
-			app.Do(func() {
-				view.display.setConnected(connected)
-				if connected {
-					view.fetchModes()
-				}
-			})
+			if connected {
+				app.Do(view.fetchModes)
+			}
 		},
+		Status: func(text string, problem bool) { app.Do(func() { view.display.setLink(text, problem) }) },
 		Failed: func(err error) { app.Do(func() { widgets.Notify(app, err.Error(), widgets.Failure) }) },
 	})
 	return app.Run(view.build())

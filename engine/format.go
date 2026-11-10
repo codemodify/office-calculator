@@ -11,12 +11,26 @@ import (
 )
 
 // autoPlaces is how many decimals a number shows at most when the settings
-// leave it to the number: 1 ÷ 3 is 0.333333333333.
+// leave it to the number: 1 ÷ 3 is 0.333333333333. It is also the most
+// digits written before an exponent: 1.23456789012e+30.
 const autoPlaces = 12
 
-// maxIntegerDigits is the widest whole part written out; past it a number
-// is written in scientific notation, 1.23456789012e+30.
-const maxIntegerDigits = 21
+// displayWidth is the most characters a whole part is written with, a
+// minus being one of them (the calculator's own rule): past it a number is
+// written with an exponent, 1.23456789012e+30. A positive exact number has
+// 22 digits, a negative one 21 and its minus; a float64, whose digits past
+// the 15th mean nothing, 21 either way.
+const displayWidth = 22
+
+// display is how the display writes a number: its whole part grouped in
+// thousands where the settings say so, and an exponent past displayWidth
+// (WholeDigits, set for each number) with at most autoPlaces digits before
+// it, trailing zeros left out.
+var display = decimalx.Notation{Exponent: "e", ExponentPlus: true, MantissaDigits: autoPlaces}
+
+// thousands groups a number as written or typed, its sign, point, decimals
+// and exponent left as they are: "12345." is "12,345.".
+var thousands = decimalx.Notation{Group: ","}
 
 // Format writes n for the display: places decimals (rounded half away from
 // zero), or with places < 0 as many as it needs up to autoPlaces, trailing
@@ -27,56 +41,61 @@ func Format(n Number, places int, grouping bool) string {
 
 // FormatRounded is Format rounding to places as rounding says
 // (calcapi.Round*): half away from zero, away from zero, toward zero, or
-// half to even. goframework's decimals round, write the places and group
-// the thousands; a whole part wider than maxIntegerDigits is written in
-// scientific notation, as a float64.
+// half to even. goframework's decimals round, group the thousands and write
+// a whole part wider than displayWidth with an exponent, its digits rounded
+// as rounding says.
 func FormatRounded(n Number, places int, rounding string, grouping bool) string {
-	r := n.rat
-	if r == nil {
-		f := n.float
-		if math.Abs(f) >= 1e21 || f != 0 && math.Abs(f) < 1e-12 && places < 0 {
-			return scientific(f)
-		}
+	r, float := n.rat, n.rat == nil
+	if float {
 		// through the decimal the float stands for
-		r = new(big.Rat).SetFloat64(roundTo15(f))
+		r = new(big.Rat).SetFloat64(roundTo15(n.float))
 	}
-	if wide(r) {
-		return scientific(ratFloat(r))
-	}
-	notation := decimalx.Notation{}
+	notation := display
 	if grouping {
 		notation.Group = ","
 	}
+	notation.WholeDigits = displayWidth
+	if float || r.Sign() < 0 {
+		notation.WholeDigits--
+	}
 	if places >= 0 {
-		d, err := decimalx.Places(places, modeOf(rounding)).FromRat(r)
+		in := decimalx.Places(places, modeOf(rounding))
+		d, err := in.FromRat(r)
 		if err != nil {
-			return scientific(ratFloat(r))
+			return beyond(notation, r)
 		}
-		if rounded := d.Rat(); wide(rounded) {
-			return scientific(ratFloat(rounded))
-		}
-		return notation.Format(d, decimalx.Exact)
+		return notation.Format(d, in)
 	}
 	d, err := decimalx.Places(autoPlaces, decimalx.HalfUp).FromRat(r)
-	if err != nil || d.IsZero() && r.Sign() != 0 {
+	if err != nil {
+		return beyond(notation, r)
+	}
+	if d.IsZero() && r.Sign() != 0 || float && n.float != 0 && math.Abs(n.float) < 1e-12 {
 		// smaller than the decimals shown: 1e-15 is not 0
-		return scientific(ratFloat(r))
+		notation.WholeDigits = 0 // every value with an exponent
+		return beyond(notation, r)
 	}
-	return notation.Format(d.Trim(), decimalx.Exact)
+	// R7: as many decimals as the number needs, up to autoPlaces, is
+	// rounding to the places and trimming here: through Digits of the
+	// digits left, Format rounds nothing more but an exponent's digits, and
+	// those half away from zero as the rest (an "at most n places"
+	// Rounding is listed in xtend.md, not built).
+	d = d.Trim()
+	return notation.Format(d, decimalx.Digits(max(d.Precision(), 1), decimalx.HalfUp))
 }
 
-// wide says r's whole part, its minus included, is wider than
-// maxIntegerDigits + 1 characters.
-func wide(r *big.Rat) bool {
-	if r.IsInt() {
-		return len(r.Num().String()) > maxIntegerDigits+1
+// beyond writes r with an exponent where notation says, rounded to
+// autoPlaces digits: a number past the places shown, or past goframework's
+// decimals (more than 10,000 digits, typed only: the operations end in
+// ErrOverflow first), which it writes as the float it is near.
+func beyond(notation decimalx.Notation, r *big.Rat) string {
+	in := decimalx.Digits(autoPlaces, decimalx.HalfUp)
+	d, err := in.FromRat(r)
+	if err != nil {
+		f, _ := r.Float64()
+		return strconv.FormatFloat(f, 'g', autoPlaces, 64)
 	}
-	return len(new(big.Int).Quo(r.Num(), r.Denom()).String()) > maxIntegerDigits+1
-}
-
-func ratFloat(r *big.Rat) float64 {
-	f, _ := r.Float64()
-	return f
+	return notation.Format(d, in)
 }
 
 // roundingModes are goframework's modes for calcapi.Round*; any other is
@@ -129,46 +148,6 @@ func roundTo15(f float64) float64 {
 		return f
 	}
 	return rounded
-}
-
-// scientific writes f in at most 12 significant digits and an exponent.
-func scientific(f float64) string {
-	text := strconv.FormatFloat(f, 'e', 11, 64)
-	mantissa, exponent, _ := strings.Cut(text, "e")
-	return trim(mantissa) + "e" + exponent
-}
-
-// trim drops a decimal part's trailing zeros, and its point when nothing is
-// left of it.
-func trim(text string) string {
-	if !strings.Contains(text, ".") {
-		return text
-	}
-	return strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
-}
-
-// group puts thousands separators into a number's whole part.
-func group(text string) string {
-	sign := ""
-	if strings.HasPrefix(text, "-") {
-		sign, text = "-", text[1:]
-	}
-	if strings.ContainsAny(text, "e") {
-		return sign + text
-	}
-	whole, fraction, hasFraction := strings.Cut(text, ".")
-	var out strings.Builder
-	for index, digit := range whole {
-		if index > 0 && (len(whole)-index)%3 == 0 {
-			out.WriteByte(',')
-		}
-		out.WriteRune(digit)
-	}
-	if hasFraction {
-		out.WriteByte('.')
-		out.WriteString(fraction)
-	}
-	return sign + out.String()
 }
 
 // Shown is a number as the display shows it: − for its minus (an

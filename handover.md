@@ -100,6 +100,13 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   names (421 otherwise) and passes on only its own page's WebSocket (403
   otherwise). The test is wui/internal/server's TestOnlyItsOwnPage. Keep
   this.
+- **R25 (2026-11-09, uncommitted):** the WUI's proxy no longer deletes the
+  page's Origin. office-calculatord checks it again against its `origins`
+  (ClientsConfig.Origins, by default the page's address), and the server's
+  own 403 now takes an explicit list of origins built from Listen and
+  Hosts, not "Origin equals Host". A name added to the WUI's `hosts` has
+  to be added to office-calculatord.json's `origins` as well. Tests:
+  TestOnlyThePagesOriginReachesTheDaemon, TestTheDaemonChecksTheOriginToo.
 
 ## checking for framework changes
 

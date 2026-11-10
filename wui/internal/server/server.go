@@ -2,12 +2,14 @@
 // the page's WebSocket on to office-calculatord (one port to reach, the
 // daemon's own staying on the loopback interface), as commander-wui's does.
 //
-// It answers only to its own names (Config.Hosts): a page of another site
-// whose name was pointed at this machine (DNS rebinding) is refused, 421;
-// and it passes on only its own page's WebSocket: one opened by a page of
-// any other origin is refused, 403. Without these, any web page open in the
-// person's browser could drive the daemon through it (goframework's
-// review, 2026-11-03).
+// It answers only to its own names (Config.Listen's and Config.Hosts): a
+// page of another site whose name was pointed at this machine (DNS
+// rebinding) is refused, 421; and it passes on only its own page's
+// WebSocket: one opened by a page of any other origin is refused, 403. The
+// page's Origin goes on to the daemon, which checks it again against the
+// origins it lists (app.ClientsConfig.Origins). Without these, any web page
+// open in the person's browser could drive the daemon through it
+// (goframework's review, 2026-11-03; ledger R25).
 package server
 
 import (
@@ -61,7 +63,14 @@ func hosts(config Config) (map[string]bool, error) {
 }
 
 // guard refuses a request for a name the server is not (421), and a
-// WebSocket a page of another origin opens (403).
+// WebSocket a page of another origin opens (403): the page's origin must
+// be http:// or https:// and one of names, the list made from Listen and
+// Hosts, never compared with the request's own Host. A handshake with no
+// Origin is a program's, not a page's (a browser always sends one): it
+// goes on, as it could reach the daemon directly.
+//
+// R12, R6: goframework's networking-http-server has neither the Host check
+// nor the Origin check yet; drop guard for them once it does.
 func guard(names map[string]bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !names[strings.ToLower(r.Host)] {
@@ -70,7 +79,7 @@ func guard(names map[string]bool, next http.Handler) http.Handler {
 		}
 		if origin := r.Header.Get("Origin"); r.URL.Path == "/clients" && origin != "" {
 			page, err := url.Parse(origin)
-			if err != nil || !strings.EqualFold(page.Host, r.Host) || (page.Scheme != "http" && page.Scheme != "https") {
+			if err != nil || !names[strings.ToLower(page.Host)] || (page.Scheme != "http" && page.Scheme != "https") {
 				http.Error(w, "only this server's own page may connect", http.StatusForbidden)
 				return
 			}
@@ -111,9 +120,10 @@ func New(config Config) (http.Handler, error) {
 	return guard(names, mux), nil
 }
 
-// proxy passes the page's WebSocket on to the daemon, as a client that is
-// no browser (no Origin): guard let only this server's own page through,
-// which is what the daemon would check.
+// proxy passes the page's WebSocket on to the daemon with the page's Origin
+// as the browser sent it, so that the daemon's own check (its Origins:
+// this server's address by default) refuses what guard let through by
+// mistake, 403, which comes back to the browser as it is (R25).
 func proxy(target *url.URL, log func(string, ...any)) http.Handler {
 	upstream := *target
 	upstream.Scheme = map[string]string{"ws": "http", "wss": "https"}[target.Scheme]
@@ -122,7 +132,6 @@ func proxy(target *url.URL, log func(string, ...any)) http.Handler {
 			request.Out.URL.Scheme, request.Out.URL.Host, request.Out.URL.Path = upstream.Scheme, upstream.Host, upstream.Path
 			request.Out.URL.RawPath = ""
 			request.Out.Host = upstream.Host
-			request.Out.Header.Del("Origin")
 		},
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {

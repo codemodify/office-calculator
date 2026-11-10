@@ -32,7 +32,11 @@ func TestOnlyItsOwnPage(t *testing.T) {
 		{"a rebound name's WebSocket", "evil.example:50111", "/clients", "http://evil.example:50111", http.StatusMisdirectedRequest},
 		{"another site's page", "127.0.0.1:50111", "/clients", "https://evil.example", http.StatusForbidden},
 		{"another port's page", "127.0.0.1:50111", "/clients", "http://127.0.0.1:8080", http.StatusForbidden},
+		{"another site's page by its own name", "127.0.0.1:50111", "/clients", "http://evil.example", http.StatusForbidden},
+		{"a sandboxed page", "127.0.0.1:50111", "/clients", "null", http.StatusForbidden},
 		{"its own page", "127.0.0.1:50111", "/clients", "http://127.0.0.1:50111", http.StatusBadGateway},
+		{"its own page by localhost", "127.0.0.1:50111", "/clients", "http://localhost:50111", http.StatusBadGateway},
+		{"its own page by a name given", "calc.lan:50111", "/clients", "http://calc.lan:50111", http.StatusBadGateway},
 		{"a program, no Origin", "127.0.0.1:50111", "/clients", "", http.StatusBadGateway},
 	} {
 		request := httptest.NewRequest(http.MethodGet, "http://"+c.host+c.path, nil)

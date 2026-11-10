@@ -73,7 +73,7 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
 - **Scratch runs:** use temporary XDG folders and other ports (e.g.
   50410/50411), as e2e/ does.
 
-## where it stands (2026-11-09)
+## where it stands (2026-11-10)
 
 - All nine tabs work in all three UIs. All tests pass under `-race`, and
   vet is clean on four systems.
@@ -97,16 +97,30 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   `render` in wui/web/src/main.ts. If goframework adds a "newest state"
   event (#26), take it and drop Revision.
 - **WUI security:** the web UI's server answers only to its own host
-  names (421 otherwise) and passes on only its own page's WebSocket (403
-  otherwise). The test is wui/internal/server's TestOnlyItsOwnPage. Keep
-  this.
-- **R25 (2026-11-09, uncommitted):** the WUI's proxy no longer deletes the
-  page's Origin. office-calculatord checks it again against its `origins`
-  (ClientsConfig.Origins, by default the page's address), and the server's
-  own 403 now takes an explicit list of origins built from Listen and
-  Hosts, not "Origin equals Host". A name added to the WUI's `hosts` has
-  to be added to office-calculatord.json's `origins` as well. Tests:
-  TestOnlyThePagesOriginReachesTheDaemon, TestTheDaemonChecksTheOriginToo.
+  names (421 Misdirected Request otherwise) and passes on only its own
+  page's WebSocket (403 otherwise). The tests are wui/internal/server's
+  TestOnlyItsOwnPage, TestOnlyThePagesOriginReachesTheDaemon and
+  TestTheDaemonChecksTheOriginToo. Keep this.
+- **R25 (c542d86):** the WUI's proxy keeps the page's Origin;
+  office-calculatord checks it again against its `origins`.
+- **R38 (2026-11-10, uncommitted):** the WUI is on networking-http-server's
+  helpers (7f4a37f), its own `hosts()` and `guard()` gone:
+  `Hosts(LoopbackNames(listen) + hosts)`, `SecurityHeaders("")`
+  (PagePolicy; the page has no inline script, only an inline style, which
+  PagePolicy allows), `Recover`, the page through `Page` (no-cache with a
+  content ETag, 304 on revalidation, instead of no-store; app.js is not
+  hashed, so nothing is immutable), and the proxy on `GET /clients` behind
+  `Origins(OriginsOf(listen, hosts...))`. office-calculatord's default
+  `origins` are `OriginsOf(wui.listen, wui.hosts...)`, from a new `wui`
+  object in office-calculatord.json (`{"listen": "127.0.0.1:50111",
+  "hosts": []}` by default), so both sides keep one rule: **a name added
+  to the WUI's `hosts` goes into office-calculatord.json's `wui.hosts`**
+  (an explicit `origins` still replaces the default whole). A WUI
+  listening off the loopback interface must name itself in `hosts` (New
+  fails otherwise); a bad name is an error at start, not a panic. Tests
+  added: TestThePage, TestNamesThatAreNot, daemon's
+  TestTheDefaultOriginsAreTheWebUIs. Ledger R38 can move to Closed once
+  committed.
 
 ## checking for framework changes
 

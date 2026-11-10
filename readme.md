@@ -16,7 +16,8 @@ pressed in the terminal shows in the window and in the browser.
   `127.0.0.1:50111` that talks to the daemon through it, as commander-wui
   does. It answers only to its own names and passes on only its own page's
   connection, so another site open in the browser cannot reach the
-  daemon through it (`hosts` in office-calculator-wui.json adds names).
+  daemon through it (`hosts` in office-calculator-wui.json adds names;
+  the same names go in office-calculatord.json's `wui.hosts`).
 
 Each UI is a separate binary that renders what the daemon publishes, so
 a machine can run the daemon without any GUI toolkit.

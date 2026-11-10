@@ -3,8 +3,12 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/codemodify/office-calculator/wui/internal/frontend"
+	httpserver "goframework.io/networking-http-server"
 )
 
 // The server answers to its own names only, and passes on only its own
@@ -47,6 +51,71 @@ func TestOnlyItsOwnPage(t *testing.T) {
 		handler.ServeHTTP(recorder, request)
 		if recorder.Code != c.want {
 			t.Errorf("%s: %d, want %d", c.name, recorder.Code, c.want)
+		}
+	}
+}
+
+// The page is sent with its content's ETag and revalidated each time
+// (no-cache), so a browser gets a 304 while the page is the same and the
+// next build's page at once; every answer carries PagePolicy; a name the
+// server does not have is told so (R38).
+func TestThePage(t *testing.T) {
+	handler, err := New(Config{
+		Daemon: "ws://127.0.0.1:1/clients",
+		Page:   fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}, "app.js": {Data: []byte("export {}")}},
+		Log:    func(string, ...any) {},
+		Listen: "127.0.0.1:50111",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(host, path, etag string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, "http://"+host+path, nil)
+		if etag != "" {
+			request.Header.Set("If-None-Match", etag)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	for _, path := range []string{"/", "/app.js"} {
+		first := get("127.0.0.1:50111", path, "")
+		etag := first.Header().Get("Etag")
+		if first.Code != http.StatusOK || etag == "" || first.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: %d, ETag %q, Cache-Control %q; want 200, an ETag, no-cache", path, first.Code, etag, first.Header().Get("Cache-Control"))
+		}
+		if got := first.Header().Get("Content-Security-Policy"); got != httpserver.PagePolicy {
+			t.Errorf("%s: Content-Security-Policy %q, want PagePolicy", path, got)
+		}
+		if again := get("127.0.0.1:50111", path, etag); again.Code != http.StatusNotModified {
+			t.Errorf("%s revalidated: %d, want 304", path, again.Code)
+		}
+	}
+	if got := get("127.0.0.1:50111", "/favicon.ico", ""); got.Code != http.StatusOK || got.Header().Get("Content-Type") != "image/svg+xml" {
+		t.Errorf("/favicon.ico: %d %q", got.Code, got.Header().Get("Content-Type"))
+	}
+	if got := get("127.0.0.1:50111", "/nothing", ""); got.Code != http.StatusNotFound {
+		t.Errorf("/nothing: %d, want 404", got.Code)
+	}
+	if got := get("evil.example:50111", "/", ""); strings.TrimSpace(got.Body.String()) != "Misdirected Request" {
+		t.Errorf("a rebound name: %d %q, want 421 Misdirected Request", got.Code, got.Body.String())
+	}
+}
+
+// A name that is not a Host value, or a server with no names, is an error,
+// not a panic or a server refusing everything; the built page serves.
+func TestNamesThatAreNot(t *testing.T) {
+	if _, err := New(Config{Daemon: "ws://127.0.0.1:1/clients", Page: frontend.Files, Log: func(string, ...any) {}, Listen: "127.0.0.1:50111"}); err != nil {
+		t.Errorf("the built page: %v", err)
+	}
+	page := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}}
+	for _, config := range []Config{
+		{Listen: "127.0.0.1:50111", Hosts: []string{"http://calc.lan:50111"}},
+		{Listen: "192.0.2.1:50111"},
+	} {
+		config.Daemon, config.Page, config.Log = "ws://127.0.0.1:1/clients", page, func(string, ...any) {}
+		if _, err := New(config); err == nil {
+			t.Errorf("listen %q, hosts %q: no error", config.Listen, config.Hosts)
 		}
 	}
 }

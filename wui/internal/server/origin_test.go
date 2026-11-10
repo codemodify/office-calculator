@@ -13,6 +13,7 @@ import (
 
 	"goframework.io/app-spec/protocol/transport"
 	plugin "goframework.io/app-spec/protocol/transport/websocket"
+	httpserver "goframework.io/networking-http-server"
 	ws "goframework.io/networking-websocket"
 )
 
@@ -21,15 +22,15 @@ import (
 // origin; a page of another site is refused (403); a program, which sends
 // no Origin, goes on as one. The daemon here is app-spec's WebSocket
 // handler, the check office-calculatord's clients' listener makes, given
-// the origins office-calculatord lists by default: this server's address,
-// and localhost at its port.
+// the origins office-calculatord lists by default: httpserver.OriginsOf of
+// this server's address (the rule the server keeps too, R38).
 func TestOnlyThePagesOriginReachesTheDaemon(t *testing.T) {
 	origins := make(chan string, 4)
 	page := httptest.NewUnstartedServer(nil) // its address first: the server and the daemon are told it
 	address := page.Listener.Addr().String()
 	_, port, _ := net.SplitHostPort(address)
 	own := "http://" + address
-	daemon := httptest.NewServer(plugin.Handler([]string{own, "http://localhost:" + port}, nil, func(connection net.Conn, _ *http.Request) {
+	daemon := httptest.NewServer(plugin.Handler(httpserver.OriginsOf(address), nil, func(connection net.Conn, _ *http.Request) {
 		origins <- transport.OriginOf(connection)
 		connection.Close()
 	}))
@@ -87,7 +88,7 @@ func TestOnlyThePagesOriginReachesTheDaemon(t *testing.T) {
 	}
 }
 
-// What guard lets through by mistake, the daemon still refuses: a name
+// What the server's Origins lets through by mistake, the daemon still refuses: a name
 // given in Hosts that the daemon does not list as an origin.
 func TestTheDaemonChecksTheOriginToo(t *testing.T) {
 	page := httptest.NewUnstartedServer(nil)

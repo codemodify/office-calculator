@@ -29,6 +29,7 @@ import (
 	config "goframework.io/config-json"
 	source "goframework.io/config-source-file"
 	logconfig "goframework.io/logging-config"
+	httpserver "goframework.io/networking-http-server"
 	"goframework.io/vfs"
 	disk "goframework.io/vfs-source-disk"
 	statefile "goframework.io/vfs-statefile"
@@ -47,9 +48,33 @@ type Config struct {
 	// office-calculatord.sock in the runtime folder and
 	// ws://127.0.0.1:50110/clients.
 	Listen []string `json:"listen,omitempty"`
-	// Origins are the web UI's pages' origins; by default
-	// http://127.0.0.1:50111 and http://localhost:50111.
+	// Origins are the web UI's pages' origins, which may open the
+	// WebSocket; by default those of WUI's address and names
+	// (httpserver.OriginsOf), the rule office-calculator-wui keeps too.
 	Origins []string `json:"origins,omitempty"`
+	// WUI is where office-calculator-wui is reached: its listen and hosts,
+	// as office-calculator-wui.json gives them. The default origins are
+	// made from it.
+	WUI WUI `json:"wui"`
+}
+
+// WUI is where office-calculator-wui is reached.
+type WUI struct {
+	// Listen is its address: "127.0.0.1:50111" by default.
+	Listen string `json:"listen,omitempty"`
+	// Hosts are more names it is reached by ("calc.lan:50111").
+	Hosts []string `json:"hosts,omitempty"`
+}
+
+// origins are the origins of the web UI's pages, given where it is reached:
+// an error for a name that is not a Host value (host[:port]).
+func origins(wui WUI) (list []string, err error) {
+	defer func() { // OriginsOf panics on such a name
+		if problem := recover(); problem != nil {
+			list, err = nil, fmt.Errorf("the web UI's names (listen %q, hosts %q): %v", wui.Listen, wui.Hosts, problem)
+		}
+	}()
+	return httpserver.OriginsOf(wui.Listen, wui.Hosts...), nil
 }
 
 func main() {
@@ -58,14 +83,19 @@ func main() {
 		fail(err)
 	}
 	settings := Config{ // the defaults
-		Listen:  []string{SocketAddress(places.Runtime), "ws://127.0.0.1:50110/clients"},
-		Origins: []string{"http://127.0.0.1:50111", "http://localhost:50111"},
+		Listen: []string{SocketAddress(places.Runtime), "ws://127.0.0.1:50110/clients"},
+		WUI:    WUI{Listen: "127.0.0.1:50111"},
 	}
 	if _, err := config.Load(&settings,
 		source.Open(filepath.Join(places.Config, "office-calculatord.json")),
 		source.Environment("OFFICE_CALCULATORD"),
 	); err != nil {
 		fail(err)
+	}
+	if len(settings.Origins) == 0 {
+		if settings.Origins, err = origins(settings.WUI); err != nil {
+			fail(err)
+		}
 	}
 	// one daemon a user: two would each keep a calculator of their own
 	lock, err := disk.Single(context.Background(), Name)

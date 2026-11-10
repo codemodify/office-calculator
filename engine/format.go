@@ -66,7 +66,10 @@ func FormatRounded(n Number, places int, rounding string, grouping bool) string 
 		}
 		return notation.Format(d, in)
 	}
-	d, err := decimalx.Places(autoPlaces, decimalx.HalfUp).FromRat(r)
+	// as many decimals as the number needs, up to autoPlaces, and an
+	// exponent's digits, rounded half away from zero
+	auto := decimalx.PlacesAtMost(autoPlaces, decimalx.HalfUp)
+	d, err := auto.FromRat(r)
 	if err != nil {
 		return beyond(notation, r)
 	}
@@ -75,13 +78,7 @@ func FormatRounded(n Number, places int, rounding string, grouping bool) string 
 		notation.WholeDigits = 0 // every value with an exponent
 		return beyond(notation, r)
 	}
-	// R7: as many decimals as the number needs, up to autoPlaces, is
-	// rounding to the places and trimming here: through Digits of the
-	// digits left, Format rounds nothing more but an exponent's digits, and
-	// those half away from zero as the rest (an "at most n places"
-	// Rounding is listed in xtend.md, not built).
-	d = d.Trim()
-	return notation.Format(d, decimalx.Digits(max(d.Precision(), 1), decimalx.HalfUp))
+	return notation.Format(d, auto)
 }
 
 // beyond writes r with an exponent where notation says, rounded to

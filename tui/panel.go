@@ -179,6 +179,8 @@ func (thisRef *panel) make(given *calcapi.Panel) {
 			form.RemoveCommand("form.cancel")
 			form.RemoveCommand("form.submit")
 			form.SetLabelWidth(min(label+1, 24))
+			form.SetGap(0)         // its fields on rows one after another, as the section's other rows
+			form.SetScrolls(false) // scrolled by the panel's view, with no scrollbar column of its own
 			for _, field := range section.Fields {
 				thisRef.makeField(form, field)
 			}

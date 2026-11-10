@@ -1,0 +1,414 @@
+// office-calculator's web UI: the calculator office-calculatord owns, in a
+// browser, the same one the terminal and desktop UIs show. The page
+// connects to the daemon through the server that serves it (/clients),
+// shows the state the daemon publishes (the tabs, the display, the keypad
+// and the panel of the tab shown, the tape), and passes on what is done.
+
+import { connect, NotConnectedError } from "app-client-typescript";
+import { calculatorEvents, newCalculator, StateEvent } from "./calcapi.ts";
+import type { Calculator, Entry, Key, Keypad, Mode, Settings, State } from "./calcapi.ts";
+import { isField, PanelView } from "./panel.ts";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+let calculator: Calculator | undefined;
+let modes: Mode[] = [];
+let mode: Mode | undefined; // the tab shown, whose keypad is drawn
+let state: State | undefined;
+let connected = false;
+let tried = false; // a connection was made or failed: before, it is being made
+let lastNotice = "";
+const buttons = new Map<string, HTMLButtonElement>();
+const tabs = new Map<string, HTMLButtonElement>();
+
+// calls go to the daemon one at a time, in the order of the keys pressed
+let queue: Promise<unknown> = Promise.resolve();
+function call(work: (c: Calculator) => Promise<unknown>): void {
+	queue = queue.then(async () => {
+		if (!calculator) return;
+		try {
+			await work(calculator);
+		} catch (error) {
+			toast(error instanceof NotConnectedError ? "office-calculatord is not running" : String(error));
+		}
+	});
+}
+
+function press(id: string): void {
+	call((c) => c.Press(id));
+}
+
+const panel = new PanelView($("panel"), {
+	setField: (id, value) => call((c) => c.SetField({ id, value })),
+	act: (id, index) => call((c) => c.Act(index === undefined ? { id } : { id, index })),
+});
+
+// --- the tabs -----------------------------------------------------------------
+
+function buildTabs(): void {
+	const bar = $("tabs");
+	tabs.clear();
+	bar.replaceChildren(
+		...modes.map((tab) => {
+			const button = document.createElement("button");
+			button.type = "button";
+			button.role = "tab";
+			button.id = "tab-" + tab.id;
+			button.setAttribute("aria-controls", "calculator");
+			button.textContent = tab.title;
+			const keys = tab.keys?.length ? ` (${tab.keys.join(" or ")})` : "";
+			button.title = tab.summary + keys;
+			// a click leaves the focus where it was: digits typed go to the keypad
+			button.addEventListener("mousedown", (event) => event.preventDefault());
+			button.addEventListener("click", () => showTab(tab.id));
+			tabs.set(tab.id, button);
+			return button;
+		}),
+	);
+}
+
+function showTab(id: string): void {
+	if (id === state?.mode) return;
+	panel.commitActive();
+	call((c) => c.SetMode(id));
+}
+
+// the arrows move along the tab bar when it has the focus
+$("tabs").addEventListener("keydown", (event) => {
+	const index = modes.findIndex((tab) => tab.id === state?.mode);
+	if (index < 0 || modes.length === 0) return;
+	let next = -1;
+	if (event.key === "ArrowRight") next = (index + 1) % modes.length;
+	else if (event.key === "ArrowLeft") next = (index - 1 + modes.length) % modes.length;
+	else if (event.key === "Home") next = 0;
+	else if (event.key === "End") next = modes.length - 1;
+	if (next < 0) return;
+	event.preventDefault();
+	event.stopPropagation();
+	tabs.get(modes[next].id)?.focus();
+	showTab(modes[next].id);
+});
+
+function renderTabs(current: string): void {
+	for (const [id, button] of tabs) {
+		const selected = id === current;
+		const was = button.getAttribute("aria-selected") === "true";
+		button.setAttribute("aria-selected", String(selected));
+		button.tabIndex = selected ? 0 : -1;
+		// on a narrow screen the bar scrolls: the tab chosen comes into it
+		if (selected && !was) button.scrollIntoView({ block: "nearest", inline: "nearest" });
+	}
+	$("calculator").setAttribute("aria-labelledby", "tab-" + current);
+}
+
+// --- the keypad ---------------------------------------------------------------
+
+function buildKeypad(pad: Keypad | undefined): void {
+	const grid = $("keypad");
+	grid.replaceChildren();
+	buttons.clear();
+	const rows = pad?.rows ?? [];
+	grid.hidden = rows.length === 0;
+	grid.style.gridTemplateColumns = `repeat(${pad?.columns || 4}, 1fr)`;
+	grid.classList.toggle("wide", (pad?.columns ?? 4) > 5);
+	for (const row of rows) {
+		for (const key of row ?? []) {
+			const button = document.createElement("button");
+			button.type = "button";
+			button.textContent = key.label;
+			button.className = key.kind;
+			button.dataset.key = key.id;
+			button.title = key.keys?.length ? `${key.title} (${key.keys.join(", ")})` : key.title;
+			button.setAttribute("aria-label", key.title);
+			button.tabIndex = -1; // the keys are typed: Enter is "=", not the button last clicked
+			button.addEventListener("mousedown", (event) => event.preventDefault());
+			button.addEventListener("click", () => press(key.id));
+			grid.append(button);
+			buttons.set(key.id, button);
+		}
+	}
+}
+
+// keyName names a key as calcapi.Key.keys does: "7", "+", "Enter",
+// "Ctrl+r", "Ctrl+Enter".
+function keyName(event: KeyboardEvent): string {
+	if (!(event.ctrlKey || event.metaKey)) return event.key;
+	return "Ctrl+" + (event.key.length === 1 ? event.key.toLowerCase() : event.key);
+}
+
+// tabKeyName names Alt+digit and Ctrl+Alt+digit as calcapi.Mode.keys does,
+// from the key's place (a layout's Alt+1 may type "¡"); "" for another key.
+function tabKeyName(event: KeyboardEvent): string {
+	if (!event.altKey) return "";
+	const digit = /^(?:Digit|Numpad)([0-9])$/.exec(event.code)?.[1] ?? (/^[0-9]$/.test(event.key) ? event.key : "");
+	if (!digit) return "";
+	return (event.ctrlKey ? "Ctrl+Alt+" : "Alt+") + digit;
+}
+
+function keyFor(name: string): Key | undefined {
+	for (const row of mode?.keypad.rows ?? []) {
+		for (const key of row ?? []) {
+			if (key.keys?.includes(name)) return key;
+		}
+	}
+	return undefined;
+}
+
+document.addEventListener("keydown", (event) => {
+	const tabKey = tabKeyName(event);
+	if (tabKey) {
+		const tab = modes.find((m) => m.keys?.includes(tabKey));
+		if (tab) {
+			event.preventDefault();
+			// the keys typed next go to the tab's keypad, not to a tab left focused
+			const active = document.activeElement;
+			if (active instanceof HTMLElement && $("tabs").contains(active)) active.blur();
+			showTab(tab.id);
+		}
+		return;
+	}
+	// Alt+T shows or hides the tape (a page cannot have Ctrl+T, the browser's)
+	if (event.altKey && !event.ctrlKey && event.code === "KeyT") {
+		event.preventDefault();
+		setting((s) => (s.tape = !s.tape));
+		return;
+	}
+	// typing in a field goes to the field (Escape there leaves it: panel.ts)
+	if (isField(event.target) || event.altKey) return;
+	// Enter and Space press a focused button of the panel or another tab;
+	// on the tab shown, Enter is the keypad's
+	const target = event.target;
+	if (target instanceof HTMLButtonElement && (event.key === "Enter" || event.key === " ")) {
+		if (!(target.role === "tab" && target.getAttribute("aria-selected") === "true")) return;
+	}
+	const name = keyName(event);
+	if (name === "Ctrl+c" && !window.getSelection()?.toString()) {
+		copy();
+		event.preventDefault();
+		return;
+	}
+	const key = keyFor(name);
+	if (!key) return;
+	event.preventDefault();
+	if (state?.disabled?.includes(key.id)) return;
+	press(key.id);
+	const button = buttons.get(key.id);
+	button?.classList.add("pressed");
+	setTimeout(() => button?.classList.remove("pressed"), 90);
+});
+
+document.addEventListener("paste", (event) => {
+	if (isField(event.target)) return;
+	const text = event.clipboardData?.getData("text/plain");
+	if (!text) return;
+	event.preventDefault();
+	call((c) => c.Type(text));
+});
+
+function copy(): void {
+	if (!state) return;
+	const value = state.display.replaceAll("−", "-");
+	navigator.clipboard?.writeText(value).then(
+		() => toast("Copied " + state?.display),
+		() => toast("The browser keeps the clipboard"),
+	);
+}
+
+// --- the settings -------------------------------------------------------------
+
+function setting(change: (settings: Settings) => void): void {
+	if (!state) return;
+	const settings = { ...state.settings };
+	change(settings);
+	call((c) => c.SetSettings(settings));
+}
+
+$<HTMLInputElement>("show-tape").addEventListener("change", (event) => setting((s) => (s.tape = (event.target as HTMLInputElement).checked)));
+$<HTMLInputElement>("grouping").addEventListener("change", (event) => setting((s) => (s.grouping = (event.target as HTMLInputElement).checked)));
+const tax = $<HTMLInputElement>("tax");
+tax.addEventListener("change", () => setting((s) => (s.taxRate = tax.value.trim().replace(/%$/, ""))));
+tax.addEventListener("keydown", (event) => {
+	if (event.key === "Enter" || event.key === "Escape") tax.blur();
+});
+$("clear-tape").addEventListener("click", () => call((c) => c.ClearTape()));
+
+// --- showing the state --------------------------------------------------------
+
+function render(next: State): void {
+	// the answer to State may come after a newer state's event
+	if (state && next.revision < state.revision) return;
+	state = next;
+	if (next.mode !== mode?.id) {
+		mode = modes.find((m) => m.id === next.mode);
+		buildKeypad(mode?.keypad);
+	}
+	renderTabs(next.mode);
+
+	// the display: its marks, what is typed, the value, the lines under it
+	const indicators = $("indicators");
+	indicators.replaceChildren(
+		...(next.indicators ?? []).map((mark) => {
+			const chip = document.createElement("span");
+			chip.className = "chip";
+			chip.textContent = mark;
+			if (mark === "M" && next.memory) chip.title = "Memory: " + next.memory;
+			if (mark === "GT") chip.title = "Grand total: " + next.grandTotal;
+			if (mark === "OVF") chip.classList.add("warn");
+			return chip;
+		}),
+	);
+	renderStatus();
+	$("expression").textContent = next.expression;
+	const display = (next.approximate ? "≈ " : "") + next.display;
+	$("display").textContent = display;
+	const box = $("display-box");
+	box.classList.toggle("long", display.length > 14);
+	box.classList.toggle("longer", display.length > 22);
+	$("error").textContent = next.error ?? "";
+	const readouts = $("readouts");
+	readouts.replaceChildren(
+		...(next.readouts ?? []).flatMap((readout) => {
+			const label = document.createElement("dt");
+			label.textContent = readout.label;
+			const value = document.createElement("dd");
+			value.textContent = readout.value;
+			if (readout.mono) value.className = "mono";
+			return [label, value];
+		}),
+	);
+	readouts.hidden = !next.readouts?.length;
+
+	// the keys that do nothing now
+	const disabled = new Set(next.disabled ?? []);
+	for (const [id, button] of buttons) button.disabled = disabled.has(id);
+
+	panel.render(next.panel);
+	$("calculator").classList.toggle("form", buttons.size === 0);
+
+	if (next.notice && next.notice !== lastNotice) toast(next.notice);
+	lastNotice = next.notice ?? "";
+
+	$<HTMLInputElement>("grouping").checked = next.settings.grouping;
+	$<HTMLInputElement>("show-tape").checked = !!next.settings.tape;
+	document.querySelector("main")?.classList.toggle("no-tape", !next.settings.tape);
+	if (document.activeElement !== tax) tax.value = next.settings.taxRate;
+	$("grand-total").textContent = next.grandTotal;
+	renderTape(next.tape ?? [], next.mode);
+}
+
+function renderTape(lines: Entry[], current: string): void {
+	const list = $("tape");
+	if (lines.length === 0) {
+		const empty = document.createElement("li");
+		empty.className = "empty";
+		empty.textContent = "Results show here as you work them out; click one to use it again.";
+		list.replaceChildren(empty);
+		return;
+	}
+	const titles = new Map(modes.map((m) => [m.id, m.title]));
+	list.replaceChildren(
+		...lines.map((line, index) => {
+			const item = document.createElement("li");
+			const left = document.createElement("span");
+			left.className = "expr";
+			if (line.mode && line.mode !== current) {
+				const tag = document.createElement("span");
+				tag.className = "tag";
+				tag.textContent = titles.get(line.mode) ?? line.mode;
+				left.append(tag);
+			}
+			const result = document.createElement("span");
+			result.className = "result";
+			if (line.expression) {
+				left.append(line.expression);
+				result.textContent = "= " + line.result;
+			} else {
+				// a desk calculator's printed tape: the number and its mark
+				// a total says what it is and how many numbers it adds, its numbers above it
+				const name = line.mark === "*" ? "Total" : line.mark === "◇" ? "Subtotal" : "";
+				const items = line.items ? `${line.items} item${line.items === 1 ? "" : "s"}` : "";
+				left.append([name, items].filter(Boolean).join(", "));
+				result.textContent = line.result;
+				const mark = document.createElement("span");
+				mark.className = "mark";
+				mark.textContent = line.mark ?? "";
+				result.append(mark);
+				if (line.mark === "*" || line.mark === "◇" || line.mark === "=") item.classList.add("total");
+			}
+			item.append(left, result);
+			const at = new Date(line.at).toLocaleString();
+			if (line.recallable) {
+				item.classList.add("recallable");
+				item.title = `${at}: click to use ${line.result}`;
+				item.addEventListener("click", () => call((c) => c.Recall(index)));
+			} else {
+				item.title = at;
+			}
+			return item;
+		}),
+	);
+	list.scrollTop = list.scrollHeight;
+}
+
+function renderStatus(): void {
+	const status = $("status");
+	status.classList.toggle("offline", tried && !connected);
+	if (!tried) {
+		status.textContent = "connecting…";
+		return;
+	}
+	if (!connected) {
+		status.textContent = "office-calculatord is not running";
+		return;
+	}
+	status.textContent = state && state.clients > 1 ? `${state.clients} UIs` : "";
+}
+
+let toastTimer = 0;
+function toast(text: string): void {
+	const element = $("toast");
+	element.textContent = text;
+	element.classList.add("shown");
+	clearTimeout(toastTimer);
+	toastTimer = window.setTimeout(() => element.classList.remove("shown"), 3000);
+}
+
+// --- the connection -----------------------------------------------------------
+
+function start(): void {
+	renderStatus();
+	const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/clients`;
+	connect({
+		url,
+		name: "web",
+		reconnect: true,
+		onConnected: (connection) => {
+			calculator ??= newCalculator(connection);
+			connected = tried = true;
+			renderStatus();
+		},
+		// at each connection the tabs and the calculator as they are now, read
+		// again while a call fails
+		onReload: async () => {
+			if (!calculator) return;
+			modes = (await calculator.Modes()) ?? [];
+			mode = undefined;
+			buildTabs();
+			render(await calculator.State());
+		},
+		onDisconnected: () => {
+			connected = false;
+			renderStatus();
+		},
+		// told of each try that fails while there is no connection: the server
+		// is up (it served the page), office-calculatord is not
+		report: () => {
+			if (connected) return;
+			tried = true;
+			renderStatus();
+		},
+		events: calculatorEvents({ [StateEvent]: (next) => modes.length && render(next) }),
+	}).catch((error) => toast(String(error))); // refused
+}
+
+start();

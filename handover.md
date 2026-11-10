@@ -1,0 +1,137 @@
+# handover
+
+Where office-calculator stands, for whoever picks it up next (a new
+Claude session included). Written 2026-11-09. Read readme.md for what the
+calculator is and how it is laid out, and goframework-gaps.md for what
+the framework lacks; this file is what neither says.
+
+## the project in one paragraph
+
+A desk calculator in Go on goframework.io. office-calculatord, the daemon,
+owns one calculator shared by every UI. The UIs are separate binaries
+that only draw what the daemon describes: tui/ (terminal-ui), gui/
+(desktop-ui) and wui/ (a TypeScript page on app-client-typescript, served
+by a small Go server that passes its WebSocket on to the daemon, as
+commander-wui does). The daemon describes everything a UI shows: the
+tabs, each tab's keypad, the display, and a form for tabs that have one.
+There are nine tabs: Simple, Office, TAX, Currency, Science, Math,
+Programmer, Financial, Date & units. The contract is calcapi/calcapi.go,
+and its Go and TypeScript stubs are generated from it.
+
+## the owner's rules
+
+- Git: never add Claude as an author or contributor. No `Co-Authored-By:
+  Claude` trailer, no "Generated with Claude Code" line, no footer, in
+  commits, PRs or tags. Commits are the owner's alone. This is in
+  ~/.claude/CLAUDE.md and overrides any default attribution.
+- Commit or push only when asked. **Nothing has been committed yet**: the
+  `dev` branch has no commits, and every file is untracked.
+- Develop against the **local** goframework at ~/go/src/goframework.io,
+  never a published copy. The point is to find what the framework lacks
+  and report it fast.
+- Use the framework for everything it offers. Where it falls short, keep
+  the smallest workaround and log the gap in goframework-gaps.md: what we
+  need and why, what the framework does today, the workaround we keep
+  (with its file), and a suggested API. New gaps go under **Open**, and
+  numbers are never reused. An entry moves to the **Fixed** table only
+  once the fix holds in our own use, with a line on how that was checked.
+- Asked for "run them so I can try": start the daemon and all three UIs
+  (see below).
+
+## building, testing, running
+
+```sh
+python3 ~/go/src/goframework.io/tools/app-workspace.py .   # go.work (not in git)
+./build.sh web                                             # the page, then bin/
+GOPROXY=off go test -race -count=1 ./...
+for os in linux windows darwin freebsd; do GOOS=$os GOPROXY=off go vet ./...; done
+GOPROXY=off go generate ./calcapi                          # after changing calcapi
+```
+
+Running, as done for the owner:
+
+```sh
+setsid nohup bin/office-calculatord &        # first; socket in $XDG_RUNTIME_DIR, ws://127.0.0.1:50110/clients
+setsid nohup bin/office-calculator-wui &     # http://127.0.0.1:50111/
+setsid nohup bin/office-calculator-gui &
+setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
+```
+
+- **Stopping:** stop processes by pid (`pgrep -af office-calculator`, then
+  `kill <pid>`). Never `pkill -f "bin/office-calculator"`: it once killed
+  the shell running it.
+- **State:** the daemon keeps it in
+  ~/.local/state/office-calculator/calculator.json.
+- **Scratch runs:** use temporary XDG folders and other ports (e.g.
+  50410/50411), as e2e/ does.
+
+## where it stands (2026-11-09)
+
+- All nine tabs work in all three UIs. All tests pass under `-race`, and
+  vet is clean on four systems.
+- The tape is hidden by default. Show it with Ctrl+T (TUI and GUI), or
+  Alt+T or the "Show tape" checkbox (web). It is a saved setting
+  (Settings.Tape), shared by every UI.
+- **Framework fixes:** every gap goframework fixed is in use (Fixed table:
+  #1–#16). #1, xtend-decimal, is only the rounding, grouping and parsing
+  layer: values stay `big.Rat`, so 1 ÷ 3 × 3 = 1 and the Math tab's
+  fractions stay exact.
+- **Open gaps:** #17–#36 were filed 2026-11-09 against workspace f2e08a1.
+  Five of them changed how the GUI looks, until the framework catches up:
+  - #22: a tape tag naming another tab is not dimmed;
+  - #23: the value is not semibold;
+  - #24: the display has square corners;
+  - #19: large digits on terminals other than kitty;
+  - #18: no test of kitty's scaled text.
+- **State revisions:** calcapi.State.Revision exists because the answer to
+  State could arrive after a newer event and overwrite it. Each UI drops
+  states older than the one it shows: internal/link's `latest` in Go, and
+  `render` in wui/web/src/main.ts. If goframework adds a "newest state"
+  event (#26), take it and drop Revision.
+- **WUI security:** the web UI's server answers only to its own host
+  names (421 otherwise) and passes on only its own page's WebSocket (403
+  otherwise). The test is wui/internal/server's TestOnlyItsOwnPage. Keep
+  this.
+
+## checking for framework changes
+
+The owner asks "check for framework changes" from time to time. Do this:
+
+1. Look at what changed since the commit goframework-gaps.md says it was
+   checked against:
+   - `git log` in ~/go/src/goframework.io (its notes);
+   - `git log --since=…` in each module folder (each module is its own
+     repo).
+   - Grep the notes for "office-calculator". desktop-ui.md,
+     terminal-ui.md, networking.md, xtend.md and app.md each have a
+     section on our gaps, with a "For callers" line saying what of ours
+     can go.
+2. Rebuild and run the whole suite against the new workspace.
+3. Report what is ready to adopt. Adopt it when asked, then update
+   goframework-gaps.md (Fixed rows, the "checked against" line) and the
+   readme.
+
+For large rounds, splitting the work by folder worked well: gui/, tui/,
+engine/ with internal/rates/, and daemon/ with wui/, internal/link/ and
+internal/service/. Each part reports its gaps, and one place merges them
+into goframework-gaps.md.
+
+## next, when the owner wants it
+
+- **Commit:** the work so far, with no Claude attribution.
+- **Correct a tape line** and have totals and GT recompute (a desk
+  calculator's check-and-correct): the main thing the readme's
+  comparison says we lack.
+- **A keypad for Financial** (N, I/Y, PV, PMT, FV, as the HP 12C).
+  Today it has only a form.
+- **Before a public release,** remove the 12 non-free "reference only"
+  images in docs/screenshots/ (listed in docs/screenshots/sources.md).
+- **Adopt framework fixes** for #17–#36 as goframework lands them.
+
+## research done
+
+- docs/calculators-research.md: today's calculators, what they allow and
+  how they look.
+- docs/modes-research.md: which specialised tabs make sense, with
+  screenshots in docs/screenshots/.
+- The readme's "# compared" table came out of both.

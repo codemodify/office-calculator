@@ -1,0 +1,217 @@
+package engine
+
+import (
+	"strconv"
+
+	"github.com/codemodify/office-calculator/calcapi"
+)
+
+// maxTape is how many lines the tape keeps; the oldest go first.
+const maxTape = 500
+
+// Calculator is the calculator a person works with: its tabs (Simple,
+// Office, TAX, Currency, Science, Math, Programmer, Financial, Date &
+// units), the one shown, and what they share (the memory, the tape, the
+// grand total, the settings). It is not safe for use from several
+// goroutines: the daemon serialises.
+type Calculator struct {
+	core    *Core
+	tabs    []Tab
+	byID    map[string]Tab
+	current string
+	// arrived is the value the tab shown showed when it was shown: a
+	// value carries to the next tab only once the person changed it.
+	arrived   Number
+	arrivedOK bool
+}
+
+// tabMakers make the tabs, in their order.
+var tabMakers = []func(*Core) Tab{
+	newSimple, newOffice, newTax, newCurrency, newScience, newMath, newProgrammer, newFinancial, newDates,
+}
+
+// New is a calculator with nothing typed, showing Office.
+func New() *Calculator {
+	c := &Calculator{core: newCore(), byID: map[string]Tab{}, current: calcapi.ModeOffice}
+	for _, make := range tabMakers {
+		tab := make(c.core)
+		c.tabs = append(c.tabs, tab)
+		c.byID[tab.Info().ID] = tab
+	}
+	return c
+}
+
+func (thisRef *Calculator) tab() Tab { return thisRef.byID[thisRef.current] }
+
+// Modes are the tabs, in their order, each with its keys: Alt with its
+// number, and Ctrl+Alt with it for the browsers that keep Alt with a
+// digit.
+func (thisRef *Calculator) Modes() []calcapi.Mode {
+	var modes []calcapi.Mode
+	for index, tab := range thisRef.tabs {
+		mode := tab.Info()
+		if index < 9 {
+			digit := strconv.Itoa(index + 1)
+			mode.Keys = []string{"Alt+" + digit, "Ctrl+Alt+" + digit}
+		}
+		modes = append(modes, mode)
+	}
+	return modes
+}
+
+// Mode is the tab shown.
+func (thisRef *Calculator) Mode() string { return thisRef.current }
+
+// SetMode shows another tab; a finished value (a result, a total) goes
+// with it, what is being typed stays in its tab for when it is shown
+// again. False for a tab that is not.
+func (thisRef *Calculator) SetMode(id string) bool {
+	next, ok := thisRef.byID[id]
+	if !ok {
+		return false
+	}
+	if id == thisRef.current {
+		return true
+	}
+	if value, finished, ok := thisRef.tab().Value(); ok && finished && !thisRef.unchanged(value) {
+		next.Take(value)
+	}
+	thisRef.current = id
+	thisRef.arrived, _, thisRef.arrivedOK = next.Value()
+	return true
+}
+
+// unchanged says whether value is what the tab showed when it was shown:
+// a form's answer to its defaults (0 days from today to today), which is
+// not carried.
+func (thisRef *Calculator) unchanged(value Number) bool {
+	if !thisRef.arrivedOK || value.Exact() != thisRef.arrived.Exact() {
+		return false
+	}
+	if value.Exact() {
+		return value.Rat().Cmp(thisRef.arrived.Rat()) == 0
+	}
+	return value.Float64() == thisRef.arrived.Float64()
+}
+
+// Press presses a key of the tab shown, or of every tab's (the memory, GT,
+// the decimals, the rounding, the angles). A key that does nothing where
+// it is pressed is ignored.
+func (thisRef *Calculator) Press(key string) {
+	tab := thisRef.tab()
+	if tab.Press(key) {
+		return
+	}
+	core := thisRef.core
+	switch key {
+	case calcapi.KeyMemClear:
+		core.memory = nil
+	case calcapi.KeyMemRecall:
+		if core.memory != nil {
+			tab.Take(*core.memory)
+		}
+	case calcapi.KeyMemAdd, calcapi.KeyMemSub:
+		value, _, ok := tab.Value()
+		if !ok {
+			return
+		}
+		memory := Int(0)
+		if core.memory != nil {
+			memory = *core.memory
+		}
+		var err error
+		if key == calcapi.KeyMemSub {
+			memory, err = Sub(memory, value)
+		} else {
+			memory, err = Add(memory, value)
+		}
+		if err == nil {
+			core.memory = &memory
+			// the entry is done, as on a desk calculator: the next digit starts anew
+			tab.Take(value)
+		}
+	case calcapi.KeyGrandTotal:
+		tab.Take(core.grandTotal)
+	case calcapi.KeyPlaces:
+		core.settings.Places = nextPlaces(core.settings.Places)
+	case calcapi.KeyRounding:
+		core.settings.Rounding = nextRounding(core.settings.Rounding)
+	case calcapi.KeyAngle:
+		core.settings.Degrees = !core.settings.Degrees
+	}
+}
+
+// Type types text into the tab shown, as pasted; false where it holds what
+// the tab does not take.
+func (thisRef *Calculator) Type(text string) bool { return thisRef.tab().Type(text) }
+
+// SetField sets a field of the tab shown's panel.
+func (thisRef *Calculator) SetField(id, value string) error { return thisRef.tab().SetField(id, value) }
+
+// Act runs an action of the tab shown's panel.
+func (thisRef *Calculator) Act(id string, index int) error { return thisRef.tab().Act(id, index) }
+
+// SetRates gives Currency the rates the daemon fetched: each currency's
+// units to the euro (the ECB's reference rates), of the date given.
+func (thisRef *Calculator) SetRates(date, source string, rates map[string]string) {
+	if taker, ok := thisRef.byID[calcapi.ModeCurrency].(interface {
+		SetRates(date, source string, rates map[string]string)
+	}); ok {
+		taker.SetRates(date, source, rates)
+	}
+}
+
+// Recall puts a tape line's result into what is typed in the tab shown.
+func (thisRef *Calculator) Recall(index int) bool {
+	if index < 0 || index >= len(thisRef.core.tape) {
+		return false
+	}
+	thisRef.tab().Take(thisRef.core.tape[index].value)
+	return true
+}
+
+// ClearTape forgets the tape, and the grand total with it.
+func (thisRef *Calculator) ClearTape() {
+	thisRef.core.tape, thisRef.core.grandTotal = nil, Int(0)
+}
+
+// SetSettings changes the settings.
+func (thisRef *Calculator) SetSettings(settings calcapi.Settings) { thisRef.core.setSettings(settings) }
+
+// Settings are the settings in force.
+func (thisRef *Calculator) Settings() calcapi.Settings { return thisRef.core.settings }
+
+// State is the calculator for its renderers: the tab shown, and what every
+// tab shares.
+func (thisRef *Calculator) State() calcapi.State {
+	core := thisRef.core
+	state := calcapi.State{
+		Mode:       thisRef.current,
+		Display:    "0",
+		Indicators: core.indicators(),
+		GrandTotal: core.Format(core.grandTotal),
+		Tape:       make([]calcapi.Entry, 0, len(core.tape)),
+		Settings:   core.settings,
+	}
+	if core.memory != nil {
+		state.Memory = core.Format(*core.memory)
+	}
+	for _, line := range core.tape {
+		state.Tape = append(state.Tape, calcapi.Entry{
+			Mode: line.mode, Expression: line.expression, Result: core.Format(line.value), Mark: line.mark,
+			Items: line.items, Recallable: true, At: line.at,
+		})
+	}
+	thisRef.tab().Fill(&state)
+	return state
+}
+
+// EvaluateText works out an expression on its own with the calculator's
+// settings.
+func (thisRef *Calculator) EvaluateText(expression string) calcapi.Result {
+	value, err := Evaluate(expression, Options{Degrees: thisRef.core.settings.Degrees})
+	if err != nil {
+		return calcapi.Result{Error: err.Error()}
+	}
+	return calcapi.Result{Value: thisRef.core.Format(value), Exact: value.Exact() && terminates(value.rat)}
+}

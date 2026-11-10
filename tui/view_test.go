@@ -1,0 +1,392 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/codemodify/office-calculator/calcapi"
+	"github.com/codemodify/office-calculator/engine"
+	"github.com/codemodify/office-calculator/internal/service"
+	ui "goframework.io/terminal-ui"
+	"goframework.io/terminal-ui/uitest"
+	"goframework.io/terminal/input"
+)
+
+// start runs the view against the daemon's calculator in this process, as
+// a renderer connected to it, showing the tab given; change, when given,
+// changes each state before the view is told it.
+func start(t *testing.T, mode string, change func(*calcapi.State)) (*uitest.Driver, *view) {
+	driver := uitest.NewDriver(t, uitest.Size(110, 34), uitest.WithOptions(ui.Options{Mouse: ui.MouseAll}))
+	thisRef := &view{app: driver.App, ctx: context.Background()}
+	calculator := service.New(engine.Saved{}, func(state calcapi.State) {
+		if change != nil {
+			change(&state)
+		}
+		driver.App.Do(func() { thisRef.show(state) })
+	}, nil)
+	thisRef.calculator = calculator
+	driver.Start(thisRef.build())
+	thisRef.display.setConnected(true)
+	thisRef.fetchModes()
+	calculator.Connected(+1)
+	driver.Wait(func() bool { return thisRef.state.Clients == 1 })
+	if _, err := calculator.SetMode(context.Background(), mode); err != nil {
+		t.Fatal(err)
+	}
+	driver.Wait(func() bool { return thisRef.state.Mode == mode && thisRef.mode.ID == mode })
+	return driver, thisRef
+}
+
+// screenshot keeps the screen as text where SCREENSHOTS names a folder.
+func screenshot(t *testing.T, driver *uitest.Driver, name string) {
+	if folder := os.Getenv("SCREENSHOTS"); folder != "" {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(driver.Screen()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// showTape asks for the tape, hidden until then.
+func showTape(t *testing.T, driver *uitest.Driver, thisRef *view) {
+	t.Helper()
+	if !thisRef.tapeBox.Hidden() || strings.Contains(driver.Screen(), "─ Tape ─") {
+		t.Fatalf("the tape is shown before it was asked for:\n%s", driver.Screen())
+	}
+	driver.Press("ctrl+t")
+	driver.Wait(func() bool { return thisRef.state.Settings.Tape && !thisRef.tapeBox.Hidden() })
+}
+
+func TestTyping(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil)
+	showTape(t, driver, thisRef)
+	driver.Type("1250*(3+4")
+	driver.Wait(func() bool { return thisRef.state.Display == "8,750" })
+	if screen := driver.Screen(); !strings.Contains(screen, "1,250 × (3 + 4") {
+		t.Fatalf("the expression is not shown:\n%s", screen)
+	}
+	driver.Press("enter")
+	driver.Wait(func() bool { return thisRef.state.Evaluated })
+	driver.Type("2/3")
+	driver.Wait(func() bool { return thisRef.state.Expression == "2 ÷ 3" })
+	screen := driver.Screen()
+	for _, want := range []string{"1,250 × (3 + 4)", "= 8,750", "Tape", "DEC F", "Simple", "Office", "Date"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("%q not shown:\n%s", want, screen)
+		}
+	}
+	screenshot(t, driver, "tui-simple.txt")
+	t.Logf("\n%s", screen)
+}
+
+func TestKeysOfTheKeypad(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil)
+	driver.Type("100")
+	driver.Press("ctrl+p") // M+
+	driver.Wait(func() bool { return thisRef.state.Memory == "100" })
+	driver.Press("escape", "7", "backspace", "ctrl+r")
+	driver.Wait(func() bool { return thisRef.state.Display == "100" && thisRef.state.Expression == "100" })
+	driver.Press("ctrl+l") // MC, not the redraw
+	driver.Wait(func() bool { return thisRef.state.Memory == "" })
+}
+
+// TestTabsByKeys switches to Office by Alt+2 and adds a column there, as
+// on a desk calculator: its keys are Office's (t is TAX+ there, tan in
+// Science).
+func TestTabsByKeys(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil)
+	showTape(t, driver, thisRef)
+	driver.Press("alt+2")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeOffice })
+	if _, ok := thisRef.buttons[calcapi.KeyTotal]; !ok {
+		t.Fatalf("Office's keypad is not shown: %v", thisRef.buttons)
+	}
+	driver.Type("1250+")
+	driver.Type("254.5+")
+	driver.Type("100+")
+	driver.Wait(func() bool { return len(thisRef.state.Tape) >= 3 })
+	driver.Press("insert") // ∗, the total
+	driver.Wait(func() bool {
+		tape := thisRef.state.Tape
+		return len(tape) > 0 && tape[len(tape)-1].Mark == "*"
+	})
+	screen := driver.Screen()
+	for _, want := range []string{"1,250 +", "254.5 +", "1,604.5 *", "(3 items)", "TAX+"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("%q not shown:\n%s", want, screen)
+		}
+	}
+	driver.Type("1250+")
+	driver.Wait(func() bool { return thisRef.state.Display == "1,250" })
+	screenshot(t, driver, "tui-office.txt")
+	t.Logf("\n%s", driver.Screen())
+
+	driver.Press("ctrl+right") // Office's next: TAX
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeTax })
+	driver.Press("ctrl+pageup", "ctrl+pageup") // Ctrl+Left is a word back in TAX's field, which has the focus
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
+}
+
+// TestMathSolver fills Math's solver through its panel: the focus goes
+// from the keypad to the fields with Tab, what is typed there stays in
+// them (digits are not the keypad's), and Enter or leaving a field tells
+// it to the daemon.
+func TestMathSolver(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil)
+	driver.Press("alt+6")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeMath && len(thisRef.panel.fields) == 4 })
+	driver.Press("tab") // the equation's select
+	if !thisRef.panel.fields[0].choose.Focused() {
+		t.Fatalf("the equation does not have the focus")
+	}
+	driver.Press("tab")
+	driver.Type("1")
+	driver.Press("tab")
+	driver.Type("-3")
+	driver.Press("tab")
+	driver.Type("2")
+	driver.Press("enter")
+	driver.Wait(func() bool {
+		rows := thisRef.state.Panel.Sections[0].Rows
+		return len(rows) >= 3 && rows[1].Value == "2" && rows[2].Value == "1"
+	})
+	if thisRef.state.Display != "0" || thisRef.state.Expression != "" {
+		t.Errorf("what was typed into the fields reached the keypad: %q %q", thisRef.state.Expression, thisRef.state.Display)
+	}
+	screen := driver.Screen()
+	for _, want := range []string{"Solve", "ax² + bx + c = 0 ▾", "discriminant", "x₁", "x₂"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("%q not shown:\n%s", want, screen)
+		}
+	}
+	// Escape goes back to the keypad
+	driver.Press("escape")
+	driver.Type("12/8")
+	driver.Wait(func() bool { return thisRef.state.Expression == "12 ÷ 8" })
+	screenshot(t, driver, "tui-math.txt")
+	t.Logf("\n%s", driver.Screen())
+
+	// the select's menu: the linear equation, two fields
+	thisRef.panel.fields[0].focus()
+	driver.Press("enter")
+	driver.Press("home", "enter")
+	driver.Wait(func() bool { return len(thisRef.panel.fields) == 3 })
+}
+
+// TestDisabled presses a key the state says does nothing now: neither its
+// key nor a click reach the daemon.
+func TestDisabled(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, func(state *calcapi.State) {
+		state.Disabled = append(state.Disabled, "7")
+	})
+	driver.Type("17")
+	driver.Wait(func() bool { return thisRef.state.Display == "1" })
+	driver.Type("8")
+	driver.Wait(func() bool { return thisRef.state.Display == "18" })
+	for y, line := range driver.Lines()[1:] { // under the tabs, whose titles are numbered
+		if x := strings.Index(line, " 7 "); x >= 0 && strings.Contains(line, " 8 ") {
+			y++
+			driver.Click(len([]rune(line[:x]))+1, y)
+			break
+		}
+	}
+	driver.Type("9")
+	driver.Wait(func() bool { return thisRef.state.Display == "189" })
+}
+
+// TestFormTab shows a tab that is a form, its panel where the keypad would
+// be.
+func TestFormTab(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeFinancial, nil)
+	if thisRef.grid != nil && len(thisRef.mode.Keypad.Rows) == 0 {
+		t.Fatalf("a keypad is shown for a form")
+	}
+	if thisRef.state.Panel == nil {
+		t.Fatalf("no panel")
+	}
+	screen := driver.Screen()
+	if title := thisRef.state.Panel.Sections[0].Title; title != "" && !strings.Contains(screen, title) {
+		t.Errorf("%q not shown:\n%s", title, screen)
+	}
+	screenshot(t, driver, "tui-financial.txt")
+	t.Logf("\n%s", screen)
+}
+
+func TestPasteAndClick(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil)
+	driver.Paste("2*512")
+	driver.Wait(func() bool { return thisRef.state.Display == "1,024" })
+	// click "=": the keypad's last row's last key
+	for y, line := range driver.Lines() {
+		if x := strings.Index(line, " = "); x >= 0 && strings.Contains(line, " ± ") {
+			driver.Click(len([]rune(line[:x]))+1, y)
+			break
+		}
+	}
+	driver.Wait(func() bool { return thisRef.state.Evaluated })
+	if len(thisRef.state.Tape) != 1 {
+		t.Fatalf("tape: %+v", thisRef.state.Tape)
+	}
+}
+
+// TestBits flips a bit of Programmer's bit table by a click on its cell,
+// and another with the keyboard.
+func TestBits(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeProgrammer, nil)
+	driver.Press("f6") // DEC
+	driver.Type("5")
+	driver.Wait(func() bool { return thisRef.state.Display == "5" })
+	table := thisRef.state.Panel.Sections[0].Table
+	if table == nil || table.CellAction == nil {
+		t.Fatalf("no bit table: %+v", thisRef.state.Panel)
+	}
+	lines := driver.Lines()
+	for y, line := range lines {
+		if x := strings.Index(line, " 2 1 0 "); x >= 0 && strings.Contains(line, "15 14") {
+			driver.Click(len([]rune(line[:x]))+3, y+len(table.Rows)) // bit 1, in the last row
+			break
+		}
+	}
+	driver.Wait(func() bool { return thisRef.state.Display == "7" })
+	bits := thisRef.panel.sections[0].table
+	last := len(table.Rows) - 1
+	if bits.Selected() != last || bits.SelectedColumn() != len(table.Columns)-2 {
+		t.Errorf("the cursor is not on the cell clicked: row %d, column %d", bits.Selected(), bits.SelectedColumn())
+	}
+	// with the keyboard: the cursor on bit 2, Right to bit 1, Space flips it
+	bits.Focus()
+	bits.SetSelectedCell(last, len(table.Columns)-3)
+	driver.Press("right", "space")
+	driver.Wait(func() bool { return thisRef.state.Display == "5" })
+	driver.Press("left", "enter") // bit 2
+	driver.Wait(func() bool { return thisRef.state.Display == "1" })
+	screenshot(t, driver, "tui-programmer.txt")
+	t.Logf("\n%s", driver.Screen())
+}
+
+// TestTabs shows every tab, its screen kept.
+func TestTabs(t *testing.T) {
+	for _, mode := range []string{calcapi.ModeTax, calcapi.ModeCurrency, calcapi.ModeScience, calcapi.ModeDates} {
+		driver, _ := start(t, mode, nil)
+		screenshot(t, driver, "tui-"+mode+".txt")
+	}
+}
+
+// cellOf is where text is on the screen.
+func cellOf(t *testing.T, driver *uitest.Driver, text string) ui.Point {
+	t.Helper()
+	for y, line := range driver.Lines() {
+		if at := strings.Index(line, text); at >= 0 {
+			return ui.Point{X: len([]rune(line[:at])), Y: y}
+		}
+	}
+	t.Fatalf("%q is not on the screen:\n%s", text, driver.Screen())
+	return ui.Point{}
+}
+
+// rest moves the mouse to at, and waits there for a tip.
+func rest(driver *uitest.Driver, at ui.Point) {
+	driver.Feed(input.Mouse{Column: at.X, Row: at.Y, Button: input.MouseNone, Action: input.MouseMotion})
+	driver.Advance(600 * time.Millisecond)
+}
+
+// TestTabTips rests the mouse on a tab, then on another: each says what it
+// is for and its key; the tabs are a bar, a row high, over the calculator.
+func TestTabTips(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil)
+	office := thisRef.modes[1]
+	if want := office.Summary + " (" + office.Keys[0] + ")"; thisRef.tabs.TabTip(1) != want {
+		t.Fatalf("Office's tip: %q, not %q", thisRef.tabs.TabTip(1), want)
+	}
+	if thisRef.tabs.Page(1) != nil || thisRef.tabs.Content().Height != 1 {
+		t.Errorf("the tabs are not a bar a row high: a page %v, %d rows", thisRef.tabs.Page(1), thisRef.tabs.Content().Height)
+	}
+	rest(driver, cellOf(t, driver, "2 Office"))
+	if row := driver.Lines()[2]; !strings.Contains(row, office.Summary[:20]) {
+		t.Fatalf("Office's tip is not under its tab:\n%s", driver.Screen())
+	}
+	science := thisRef.modes[4]
+	rest(driver, cellOf(t, driver, "5 Science"))
+	screen := driver.Screen()
+	if strings.Contains(screen, office.Summary[:20]) || !strings.Contains(screen, science.Summary[:20]) {
+		t.Errorf("Science's tip is not shown in place of Office's:\n%s", screen)
+	}
+	screenshot(t, driver, "tui-tab-tip.txt")
+}
+
+// TestKeyTips rests the mouse on a key of the keypad: its tip says what it
+// does and its keys.
+func TestKeyTips(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil)
+	var equals calcapi.Key
+	for _, row := range thisRef.mode.Keypad.Rows {
+		for _, key := range row {
+			if key.ID == calcapi.KeyEquals {
+				equals = key
+			}
+		}
+	}
+	at := cellOf(t, driver, " = ")
+	at.X++
+	rest(driver, at)
+	if screen := driver.Screen(); !strings.Contains(screen, tipOf(equals.Title, equals.Keys)) {
+		t.Fatalf("no tip %q:\n%s", tipOf(equals.Title, equals.Keys), screen)
+	}
+}
+
+// TestKeysOfTheTab presses t in Office, TAX+, then in Science, tan: each
+// tab's keys are bound while it shows, the others' gone.
+func TestKeysOfTheTab(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeOffice, nil)
+	if command, ok := driver.App.Command("key.t"); !ok || command.Title != "TAX+" {
+		t.Fatalf("t is not TAX+ in Office: %+v", command)
+	}
+	driver.Type("100t")
+	driver.Wait(func() bool {
+		tape := thisRef.state.Tape
+		return len(tape) > 0 && strings.HasPrefix(tape[len(tape)-1].Mark, "T")
+	})
+	driver.Press("alt+1")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
+	if _, ok := driver.App.Command("key.t"); ok {
+		t.Errorf("Office's t is still bound in Simple")
+	}
+	driver.Press("alt+5")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeScience })
+	if command, ok := driver.App.Command("key.t"); !ok || command.Title != "tan" {
+		t.Fatalf("t is not tan in Science: %+v", command)
+	}
+	driver.Type("t")
+	driver.Wait(func() bool { return strings.Contains(thisRef.state.Expression, "tan") })
+}
+
+// TestFieldCommitsAsLeft types an amount into TAX's form and leaves the
+// field with Tab, Enter not pressed: the daemon has it, as on the
+// desktop.
+func TestFieldCommitsAsLeft(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeTax, nil)
+	amount := thisRef.panel.fields[1]
+	if amount.field.ID != "amount" {
+		t.Fatalf("the second field is %q", amount.field.ID)
+	}
+	amount.focus()
+	driver.Type("100")
+	if thisRef.panel.fields[1].committed == "100" {
+		t.Fatalf("committed before it was left")
+	}
+	driver.Press("tab")
+	driver.Wait(func() bool {
+		for _, field := range thisRef.state.Panel.Sections[0].Fields {
+			if field.ID == "amount" {
+				return field.Value == "100"
+			}
+		}
+		return false
+	})
+	if !thisRef.panel.fields[2].choose.Focused() {
+		t.Errorf("the focus is not on the next field")
+	}
+}

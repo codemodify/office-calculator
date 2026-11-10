@@ -1,0 +1,374 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/codemodify/office-calculator/calcapi"
+	"github.com/codemodify/office-calculator/engine"
+	"github.com/codemodify/office-calculator/internal/service"
+	ui "goframework.io/desktop-ui"
+	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/widget"
+)
+
+// start runs the view in an offscreen window against the daemon's
+// calculator in this process, as a renderer connected to it.
+func start(t *testing.T) (*ui.Application, *ui.Window, *view) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	application := ui.New(ui.Options{Headless: true, Scale: 1, DisableLookWatch: true})
+	window, err := application.NewWindow(platform.WindowOptions{Title: "office-calculator", Width: 1240, Height: 760, Headless: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(window.Close)
+	thisRef := newView(window)
+	calculator := service.New(engine.Saved{}, func(state calcapi.State) {
+		application.Post(func() { thisRef.show(state) })
+	}, nil)
+	thisRef.calculator = calculator
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	thisRef.start(ctx)
+	window.SetContent(thisRef.build())
+	thisRef.connected(true)
+	calculator.Connected(+1)
+	wait(t, application, func() bool { return thisRef.state.Clients == 1 && len(thisRef.modes) == 9 && thisRef.mode.ID != "" })
+	return application, window, thisRef
+}
+
+func wait(t *testing.T, application *ui.Application, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !condition() {
+		if time.Now().After(deadline) {
+			t.Fatal("the condition did not come true")
+		}
+		application.PumpOnce()
+		time.Sleep(5 * time.Millisecond)
+	}
+	application.PumpOnce()
+}
+
+// typeText types text with the window's keyboard on nothing: the keys and
+// the characters reach the window's content.
+func typeText(thisRef *view, text string) {
+	thisRef.window.RequestFocus(nil)
+	thisRef.window.Type(text)
+}
+
+// alt presses Alt with a digit, to the root.
+func alt(thisRef *view, digit int) bool {
+	return thisRef.key(widget.KeyEvent{Key: platform.Key0 + platform.Key(digit), Rune: rune('0' + digit), Mods: platform.ModAlt})
+}
+
+// frame writes the window into OFFICE_CALCULATOR_FRAMES, where it is set.
+func frame(t *testing.T, application *ui.Application, window *ui.Window, name string) {
+	t.Helper()
+	folder := os.Getenv("OFFICE_CALCULATOR_FRAMES")
+	if folder == "" {
+		return
+	}
+	for range 10 {
+		application.PumpOnce()
+	}
+	if err := window.WritePNG(filepath.Join(folder, name)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTypingAndKeys(t *testing.T) {
+	application, window, thisRef := start(t)
+	alt(thisRef, 1)
+	wait(t, application, func() bool { return thisRef.state.Mode == calcapi.ModeSimple && thisRef.mode.ID == calcapi.ModeSimple })
+	if thisRef.tabs.Selected != 0 {
+		t.Fatalf("the tab bar shows tab %d", thisRef.tabs.Selected)
+	}
+	typeText(thisRef, "1250*(3+4")
+	wait(t, application, func() bool { return thisRef.state.Display == "8,750" })
+	thisRef.key(widget.KeyEvent{Key: platform.KeyReturn})
+	wait(t, application, func() bool { return thisRef.state.Evaluated })
+	typeText(thisRef, "120")
+	thisRef.key(widget.KeyEvent{Key: platform.KeyP, Rune: 'p', Mods: platform.ModCtrl}) // M+
+	wait(t, application, func() bool { return thisRef.state.Memory == "120" })
+	typeText(thisRef, "2/3=")
+	wait(t, application, func() bool { return thisRef.state.Approximate && len(thisRef.state.Tape) == 2 })
+	if thisRef.tape.Count != 2 {
+		t.Fatalf("the tape shows %d lines", thisRef.tape.Count)
+	}
+	if line := thisRef.entryText(thisRef.lines[0]); line != "1,250 × (3 + 4) = 8,750" {
+		t.Errorf("the tape's line is %q", line)
+	}
+	frame(t, application, window, "gui-simple.png")
+}
+
+func TestBackspaceAndEscape(t *testing.T) {
+	application, _, thisRef := start(t)
+	alt(thisRef, 1)
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
+	typeText(thisRef, "123")
+	wait(t, application, func() bool { return thisRef.state.Display == "123" })
+	thisRef.key(widget.KeyEvent{Key: platform.KeyBackspace})
+	wait(t, application, func() bool { return thisRef.state.Display == "12" })
+	thisRef.key(widget.KeyEvent{Key: platform.KeyEscape})
+	wait(t, application, func() bool { return thisRef.state.Expression == "" && thisRef.state.Display == "0" })
+}
+
+func TestTabsByKeys(t *testing.T) {
+	application, _, thisRef := start(t)
+	alt(thisRef, 5)
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeScience })
+	thisRef.key(widget.KeyEvent{Key: platform.KeyTab, Mods: platform.ModCtrl})
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeMath })
+	thisRef.key(widget.KeyEvent{Key: platform.KeyTab, Mods: platform.ModCtrl | platform.ModShift})
+	thisRef.key(widget.KeyEvent{Key: platform.Key9, Rune: '9', Mods: platform.ModCtrl | platform.ModAlt})
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeDates })
+	if thisRef.tabs.Selected != 8 || len(thisRef.keys) != len(flatten(thisRef.mode.Keypad)) {
+		t.Fatalf("tab %d, %d keys", thisRef.tabs.Selected, len(thisRef.keys))
+	}
+	if tip := thisRef.tabs.TabTip(8); !strings.HasSuffix(tip, "(Alt+9)") {
+		t.Errorf("the tab's tip is %q", tip)
+	}
+}
+
+func flatten(keypad calcapi.Keypad) []calcapi.Key {
+	var keys []calcapi.Key
+	for _, row := range keypad.Rows {
+		keys = append(keys, row...)
+	}
+	return keys
+}
+
+// Office is a desk calculator: a column of numbers added, its total onto
+// the tape with the item count.
+func TestOfficeColumn(t *testing.T) {
+	application, window, thisRef := start(t)
+	alt(thisRef, 1)
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
+	if !alt(thisRef, 2) {
+		t.Fatal("Alt+2 was not taken")
+	}
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeOffice && thisRef.tabs.Selected == 1 })
+	typeText(thisRef, "1250+254.50+")
+	wait(t, application, func() bool { return len(thisRef.state.Tape) == 2 })
+	typeText(thisRef, "99.5-")
+	wait(t, application, func() bool { return len(thisRef.state.Tape) == 3 })
+	thisRef.key(widget.KeyEvent{Key: platform.KeyInsert}) // the total
+	wait(t, application, func() bool { return len(thisRef.state.Tape) == 4 })
+	total := thisRef.lines[3]
+	if total.Mark != "*" && total.Mark != "∗" || total.Items != 3 {
+		t.Fatalf("the total is %+v", total)
+	}
+	if text := thisRef.entryText(total); !strings.Contains(text, "1,405") || !strings.Contains(text, "(3 items)") {
+		t.Errorf("the total reads %q", text)
+	}
+	if thisRef.state.Panel != nil && len(thisRef.panel.sections) == 0 {
+		t.Error("the panel is not shown")
+	}
+	frame(t, application, window, "gui-office.png")
+}
+
+// Math's solver is a panel: its fields typed in, the roots in its rows; the
+// fields are not built again as the state comes, so the one typed in keeps
+// the focus.
+func TestMathSolver(t *testing.T) {
+	application, window, thisRef := start(t)
+	alt(thisRef, 6)
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeMath && thisRef.panel.fields["a"] != nil })
+	a := thisRef.panel.fields["a"]
+	fill := func(id, text string) {
+		field := thisRef.panel.fields[id]
+		window.RequestFocus(field.text)
+		window.Type(text)
+		window.Press(platform.KeyReturn)
+		wait(t, application, func() bool { return thisRef.panel.sections[0].section.Fields != nil && value(thisRef, id) == text })
+	}
+	fill("a", "1")
+	fill("b", "-3")
+	fill("c", "2")
+	if thisRef.panel.fields["a"] != a {
+		t.Error("the panel was built again")
+	}
+	if !thisRef.panel.fields["c"].text.Focused() {
+		t.Error("the field lost the focus")
+	}
+	rows := thisRef.panel.sections[0].section.Rows
+	if !slices.ContainsFunc(rows, func(row calcapi.Row) bool { return row.Value == "2" && row.Strong }) ||
+		!slices.ContainsFunc(rows, func(row calcapi.Row) bool { return row.Value == "1" && row.Strong }) {
+		t.Fatalf("the rows are %+v", rows)
+	}
+	if len(thisRef.panel.sections[0].rows.Children()) != len(rows) {
+		t.Errorf("%d rows shown of %d", len(thisRef.panel.sections[0].rows.Children()), len(rows))
+	}
+	// a digit typed in a field is the field's, not the keypad's
+	display := thisRef.state.Display
+	thisRef.panel.fields["c"].text.TextInput('7')
+	application.PumpOnce()
+	if thisRef.state.Display != display {
+		t.Error("the keypad took the field's digit")
+	}
+	thisRef.panel.fields["c"].text.KeyPress(widget.KeyEvent{Key: platform.KeyBackspace})
+	frame(t, application, window, "gui-math.png")
+
+	// the select set as the daemon has it tells the daemon nothing
+	combo := thisRef.panel.fields["equation"].combo
+	linear := slices.IndexFunc(thisRef.panel.fields["equation"].field.Options, func(option calcapi.Option) bool { return option.Value == "linear" })
+	if linear != 0 || combo.Selected == linear {
+		t.Fatalf("linear is option %d, %d selected", linear, combo.Selected)
+	}
+	shown := combo.Selected
+	combo.Select(linear)
+	combo.Select(shown)
+	wait(t, application, func() bool { return len(thisRef.calls) == 0 })
+	if value(thisRef, "equation") == "linear" {
+		t.Fatal("the daemon was told a choice the window made")
+	}
+	// the person's choice of the select builds the fields of another
+	// equation
+	window.RequestFocus(combo)
+	window.Press(platform.KeyHome)
+	wait(t, application, func() bool { return thisRef.panel.fields["c"] == nil && thisRef.panel.fields["a"] != nil })
+}
+
+func value(thisRef *view, id string) string {
+	for _, section := range thisRef.state.Panel.Sections {
+		for _, field := range section.Fields {
+			if field.ID == id {
+				return field.Value
+			}
+		}
+	}
+	return ""
+}
+
+// A key the tab disables (Programmer's digits a base has not) is greyed out
+// and does nothing, from the keyboard or the button.
+func TestDisabledKey(t *testing.T) {
+	application, _, thisRef := start(t)
+	alt(thisRef, 7)
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeProgrammer && len(thisRef.disabled) > 0 })
+	if !thisRef.disabled["A"] || thisRef.keys["A"].Enabled() {
+		t.Fatalf("A is not disabled in DEC: %v", thisRef.state.Disabled)
+	}
+	typeText(thisRef, "7")
+	wait(t, application, func() bool { return thisRef.state.Display == "7" })
+	thisRef.press("A")
+	typeText(thisRef, "A")
+	typeText(thisRef, "1")
+	wait(t, application, func() bool { return thisRef.state.Display == "71" })
+	thisRef.key(widget.KeyEvent{Key: platform.KeyF5}) // HEX: A is a digit now
+	wait(t, application, func() bool { return !thisRef.disabled["A"] })
+	if !thisRef.keys["A"].Enabled() {
+		t.Error("A is still greyed out in HEX")
+	}
+}
+
+// Programmer's bits are a table whose cells flip a bit each.
+func TestBitCell(t *testing.T) {
+	application, window, thisRef := start(t)
+	alt(thisRef, 7)
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeProgrammer && len(thisRef.panel.sections) > 0 })
+	section := thisRef.panel.sections[0]
+	if section.table == nil || section.section.Table.CellAction == nil {
+		t.Skip("no bit table")
+	}
+	table := section.table
+	rows := len(section.section.Table.Rows)
+	cols := len(section.section.Table.Columns)
+	window.RequestFocus(table)
+	table.SelectCell(rows-1, cols-1) // bit 0
+	window.Press(platform.KeyReturn)
+	wait(t, application, func() bool { return thisRef.state.Display == "1" })
+	window.Press(platform.KeyLeft) // bit 1
+	window.Press(platform.KeySpace)
+	wait(t, application, func() bool { return thisRef.state.Display == "3" })
+	if widget.TooltipText(table) == "" {
+		t.Error("the bits have no tip")
+	}
+	frame(t, application, window, "gui-programmer.png")
+}
+
+// TestFrames writes each tab, for looking at (OFFICE_CALCULATOR_FRAMES).
+func TestFrames(t *testing.T) {
+	if os.Getenv("OFFICE_CALCULATOR_FRAMES") == "" {
+		t.Skip("OFFICE_CALCULATOR_FRAMES is not set")
+	}
+	application, window, thisRef := start(t)
+	for index, mode := range thisRef.modes {
+		alt(thisRef, index+1)
+		wait(t, application, func() bool { return thisRef.mode.ID == mode.ID })
+		frame(t, application, window, "gui-tab-"+mode.ID+".png")
+	}
+	alt(thisRef, 8)
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeFinancial })
+	frame(t, application, window, "gui-financial.png")
+}
+
+// acts counts the panel's actions run, as the daemon hears them.
+type acts struct {
+	calcapi.Calculator
+	lock sync.Mutex
+	ran  []string
+}
+
+func (thisRef *acts) Act(ctx context.Context, action calcapi.ActionInput) (calcapi.State, error) {
+	thisRef.lock.Lock()
+	thisRef.ran = append(thisRef.ran, action.ID)
+	thisRef.lock.Unlock()
+	return thisRef.Calculator.Act(ctx, action)
+}
+
+func (thisRef *acts) count() []string {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	return slices.Clone(thisRef.ran)
+}
+
+// Return in a panel's field commits it; a second Return, or Ctrl+Return,
+// presses the section's primary button (Financial's Compute PMT).
+func TestFieldReturn(t *testing.T) {
+	application, window, thisRef := start(t)
+	counted := &acts{Calculator: thisRef.calculator}
+	thisRef.calculator = counted
+	alt(thisRef, 8)
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeFinancial && thisRef.panel.fields["n"] != nil })
+	field := thisRef.panel.fields["n"]
+	window.RequestFocus(field.text)
+	window.Type("360")
+	window.Press(platform.KeyReturn)
+	wait(t, application, func() bool { return value(thisRef, "n") == "360" })
+	if ran := counted.count(); len(ran) != 0 {
+		t.Fatalf("the first Return ran %v", ran)
+	}
+	window.Press(platform.KeyReturn)
+	wait(t, application, func() bool { return len(thisRef.calls) == 0 })
+	window.Type("0")
+	window.Press(platform.KeyReturn, platform.ModCtrl)
+	wait(t, application, func() bool { return value(thisRef, "n") == "3600" && len(counted.count()) == 2 })
+	if ran := counted.count(); ran[0] != "compute-pmt" || ran[1] != "compute-pmt" {
+		t.Errorf("ran %v", ran)
+	}
+}
+
+// The tape is hidden until asked for: Ctrl+T shows it, in every renderer
+// (Settings.Tape), and again hides it.
+func TestTapeToggle(t *testing.T) {
+	application, window, thisRef := start(t)
+	if thisRef.state.Settings.Tape || strings.Contains(thisRef.built, "true/") && strings.HasSuffix(thisRef.built, "true") {
+		t.Fatalf("the tape is shown before it was asked for: %q", thisRef.built)
+	}
+	frame(t, application, window, "gui-tape-hidden.png")
+	thisRef.key(widget.KeyEvent{Key: platform.KeyT, Rune: 't', Mods: platform.ModCtrl})
+	wait(t, application, func() bool {
+		return thisRef.state.Settings.Tape && strings.HasSuffix(thisRef.built, "true") && thisRef.showTape.Checked
+	})
+	frame(t, application, window, "gui-tape-shown.png")
+	thisRef.key(widget.KeyEvent{Key: platform.KeyT, Rune: 't', Mods: platform.ModCtrl})
+	wait(t, application, func() bool { return !thisRef.state.Settings.Tape && strings.HasSuffix(thisRef.built, "false") })
+}

@@ -1,0 +1,188 @@
+# office-calculator
+
+A desk calculator for the office. Its arithmetic is exact: 0.1 + 0.2 is
+0.3, and 1 ÷ 3 × 3 is 1. It has a tape, a grand total, tax keys and a
+decimal selector. One calculator is shared by three UIs at once: a key
+pressed in the terminal shows in the window and in the browser.
+
+- `office-calculatord` is the daemon. It owns the calculator: what is
+  typed, the memory, the tape and its grand total, the settings. It keeps
+  them between runs and serves every UI.
+- `office-calculator-tui` is the terminal UI, on goframework's
+  `terminal-ui`. It works in a terminal or over SSH.
+- `office-calculator-gui` is the desktop UI, on goframework's
+  `desktop-ui` (Linux on Wayland and X11, Windows, macOS).
+- `office-calculator-wui` is the web UI: a page served on
+  `127.0.0.1:50111` that talks to the daemon through it, as commander-wui
+  does. It answers only to its own names and passes on only its own page's
+  connection, so another site open in the browser cannot reach the
+  daemon through it (`hosts` in office-calculator-wui.json adds names).
+
+Each UI is a separate binary that renders what the daemon publishes, so
+a machine can run the daemon without any GUI toolkit.
+
+Built on [goframework](https://goframework.io), against the local
+workspace. What the framework lacks for office-calculator is tracked in
+[`goframework-gaps.md`](goframework-gaps.md). The design draws on a
+survey of today's calculators in
+[`docs/calculators-research.md`](docs/calculators-research.md).
+
+# tabs
+
+Nine tabs, switched with `Alt+1`…`Alt+9` (`Ctrl+Alt+1`… in a browser) or
+the tab bar. The tab shown is shared: switch in the terminal and the
+window and the browser switch too. All the tabs share one memory, one
+tape and one grand total. A finished result goes with you to the next
+tab; something half-typed stays in its tab until you come back.
+
+| Tab | Takes | For |
+| --- | --- | --- |
+| 1 Simple | expressions | everyday sums: + − × ÷, %, parentheses, √, x², 1/x |
+| 2 Office | an adding machine | a desk calculator (the default): + and − add to a running total with its item count, ◇ subtotal, ∗ total onto the tape and into GT, # a number not added, × ÷ with =, `100 + 10 %` = 110, AVG, TAX±, COST/SELL/MARGIN (any two give the third), Casio's MU, Δ%, DEC and RND (5/4, up, down, even) |
+| 3 TAX | a form | net ⇄ tax ⇄ gross from any one of them, named rates you edit, and an invoice: lines with their own rates, totals per rate, onto the tape |
+| 4 Currency | a form | conversion at the European Central Bank's daily rates (fetched by the daemon only when you press Update rates), or rates set by hand; exact cross rates |
+| 5 Science | expressions | sin cos tan and their inverses, sinh cosh tanh, ln log eˣ 10ˣ, x² x³ xʸ √ ∛, π e n!, degrees or radians |
+| 6 Math | expressions and a form | exact fractions: 1/3 + 1/6 shows as 1/2 or 0.5 or a mixed number; gcd lcm mod nCr nPr, floor ceil round, prime factors; equations solved exactly (ax + b, ax² + bx + c with roots such as −1 ± √2, two equations in x and y) |
+| 7 Programmer | integers | HEX DEC OCT BIN together; 8, 16, 32, 64 bits or unbounded, signed or not, OVF when a result wraps; AND OR XOR NOT NAND NOR, shifts and rotates; a grid of bits to click |
+| 8 Financial | a form | loans and savings (N, I/Y, PV, PMT, FV, as the HP 12C), an amortisation schedule, simple and compound interest, NPV, IRR and payback |
+| 9 Date & units | a form | days between dates (and workdays), a date plus years, months, weeks and days, durations (1:30 + 2:45), and units of 13 kinds converted exactly (inch, pound, gallon by their definitions) |
+
+# using it
+
+```sh
+office-calculatord &              # the daemon; or install it as a user service (app-as-service)
+office-calculator-tui             # in a terminal
+office-calculator-gui             # in a window
+office-calculator-wui &           # then open http://127.0.0.1:50111/
+office-calculator-tui --daemon ws://127.0.0.1:50110/clients   # any UI, to a daemon elsewhere
+```
+
+The keys below are Simple's and Office's; each tab's keypad shows its own,
+and a key's tooltip names the keyboard's key for it. In the expression
+tabs you type an expression and its result shows as you go; `=` finishes
+it onto the tape. `200 + 10%` is 220, as on a desk calculator. Results are
+exact: one that is rounded on screen (√2, 1 ÷ 3, or anything the decimal
+selector rounds) is marked `≈`.
+
+| Key | Keyboard | Does |
+| --- | --- | --- |
+| 0–9 . 00 | digits, `.` or `,` | type a number |
+| + − × ÷ xʸ | `+ - * / ^` (`x` for ×) | operators, with the usual precedence |
+| ( ) | `( )` | parentheses; those left open close at `=` |
+| % | `%` | percent: `200 + 10%` is 220, `200 × 10%` is 20 |
+| √ x² ± | `@` `q` `F9` | root, square, change the sign |
+| = | `Enter` or `=` | work it out, onto the tape and into GT |
+| AC CE ⌫ | `Escape` `Delete` `Backspace` | clear all, clear the entry, delete a digit |
+| MC MR M− M+ | `Ctrl+L` `Ctrl+R` `Ctrl+Q` `Ctrl+P` | the memory, exact (as in Windows Calculator) |
+| GT | `g` | the grand total: every result since the tape was cleared |
+| TAX+ TAX− | `t` `T` | add the tax rate, or take it out of a price that holds it |
+| DEC | `d` | decimal places: F (as many as needed, up to 12), 0, 1, 2, 3, 4, 6; half away from zero |
+
+You can also type the functions by name (`sqrt sin cos tan ln log`) and
+`pi`, or paste a whole expression. Clicking a tape line puts its exact
+result back into the expression. Each UI also has:
+
+- copy the value: `c` in the TUI, `Ctrl+C` in the others;
+- the tape is hidden until you ask for it: `Ctrl+T` in the TUI and the
+  window, `Alt+T` in the browser (a page cannot have Ctrl+T), or the
+  "Show tape" box; it is a setting, so it shows in every UI and stays as
+  you left it;
+- clear the tape (`Ctrl+K` in the TUI);
+- set the tax rate (`Ctrl+E` in the TUI);
+- angles in degrees or radians (`Ctrl+D` in the TUI);
+- thousands separators on or off (`Ctrl+G` in the TUI).
+
+All UIs are clients of the same daemon. The status line shows how many
+are connected, and "office-calculatord is not running" when it is
+away (the web page too, opened while it is away). They connect again by themselves when it comes back.
+
+# compared
+
+How office-calculator stands against the calculators people use today,
+from the survey in
+[`docs/calculators-research.md`](docs/calculators-research.md) (late
+2026).
+
+| | **office-calculator** | Windows Calculator | macOS / iOS | GNOME / KCalc | Qalculate! / SpeedCrunch | Android Google | Desk calculator (Casio, Sharp) | Soulver / Numi |
+|---|---|---|---|---|---|---|---|---|
+| Exact decimals (0.1+0.2=0.3) | ✅ exact fractions | ✅ (~32 digits) | ~16 digits | ✅ high precision | ✅ | ✅ exact | 12–14 digits | ✅ decimal |
+| Office keys (GT, TAX±, DEC) | ✅ adding machine, item count, ◇ ∗ #, cost/sell/margin, MU, RND, multi-rate tax and invoices | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ plus MU and cost/sell/margin | partial (totals) |
+| Desk-calculator % (`200+10%`=220) | ✅ | ✅ | ✅ | varies | varies | ✅ | ✅ | ✅ |
+| Tape / history | ✅ tape, click to reuse, grand total | side panel | sidebar | list | transcript | pull-down | paper or e-tape, **editable**, item count | the document is the tape |
+| Live result while typing | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ |
+| `≈` when a result is rounded | ✅ | ❌ | ❌ | ❌ | partial | scrolls digits instead | ❌ | ❌ |
+| Keyboard-first | ✅ same keys everywhere | excellent | good | good | excellent | partial | n/a | excellent |
+| Terminal / SSH | ✅ | ❌ | ❌ | ❌ | CLI only (`qalc`) | ❌ | ❌ | ❌ |
+| Browser | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Several UIs live on one calculator** | ✅ **unique** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Memory, tape and settings kept across restarts | ✅ | history only | history only | partial | ✅ | ✅ | ❌ (turn off, gone) | ✅ |
+| Scientific | ✅ trig, hyperbolic, ln, log, powers, roots; exact fractions and solvers (Math) | ✅ full | ✅ | ✅ | ✅✅ | ✅ | ❌ | partial |
+| Units / currency | ✅ 13 kinds, exact; ECB rates on request | ✅ converters | ✅ | ✅ | ✅✅ | ❌ | currency only | ✅✅ |
+| Programmer / graphing / dates | ✅ programmer and dates; no graphing | ✅ | partial | ✅ | ✅ | ❌ | ❌ | dates |
+
+Where it is ahead: the desk calculator's office keys, which no other
+software calculator has, with exact arithmetic and a `≈` on what is
+rounded; one calculator shared live by a terminal, a window and a
+browser; and it runs where the others cannot, on a headless machine used
+from a browser.
+
+Where it is behind: correcting a line already on the tape (the desk
+calculators' check-and-correct); graphing; the notepad calculators'
+text, variables and line references; Financial has no keypad of its own
+(its registers are a form).
+
+# layout
+
+- [`engine/`](engine): the calculator itself, pure Go with its tests:
+  - exact numbers (`math/big.Rat`, a float64 only for irrational results),
+    the expression parser, formatting with its roundings (goframework's
+    xtend-decimal rounds, groups and reads them; xtend-time works out the
+    dates);
+  - the core every tab shares (memory, tape, GT, settings) and the
+    session that shows one tab at a time (`session.go`, `core.go`);
+  - a file a tab: `mode_expression.go` (Simple, Science, and Math with
+    `mode_math.go`), `mode_office.go`, `mode_tax.go`, `mode_currency.go`,
+    `mode_programmer.go`, `mode_financial.go`, `mode_dates.go` with
+    `units.go`; each its keypad, and its form described for the UIs.
+- [`internal/rates/`](internal/rates): the ECB's daily rates, fetched with
+  goframework's networking-http-client, which asks again with the last
+  answer's date so an unchanged file is not downloaded twice.
+- [`calcapi/`](calcapi): the contract between the daemon and its UIs: the
+  `Calculator` API, its `calculator.state` event and the keypad. The Go
+  stub and the web UI's TypeScript stub are generated from it:
+  `go generate ./calcapi`.
+- [`daemon/`](daemon): `office-calculatord`, on app-as-service-w-plugins'
+  clients. It listens on a Unix socket in the user's runtime folder and on
+  `ws://127.0.0.1:50110/clients`. Its configuration is
+  `office-calculatord.json` in the config folder, with
+  `OFFICE_CALCULATORD_*` overriding it. Its state is `calculator.json` in
+  the state folder.
+- [`internal/service/`](internal/service): the API over one shared
+  calculator, its changes published and saved. The UIs' tests run it
+  in-process.
+- [`internal/link/`](internal/link): the Go UIs' connection to the daemon,
+  reconnecting by itself.
+- [`tui/`](tui), [`gui/`](gui): the terminal and desktop UIs; each
+  draws any tab's keypad, display and form from what the daemon
+  describes (`panel.go`).
+- [`wui/`](wui): the web UI:
+  - `web/` is the page in TypeScript on app-client-typescript, bundled by
+    `web/build.sh` into `internal/frontend`;
+  - `internal/server` serves the page and passes its WebSocket on to the
+    daemon;
+  - its configuration is `office-calculator-wui.json`, with `listen` and
+    `daemon`.
+- [`e2e/`](e2e): the daemon run as a program, with two UIs' connections
+  on one calculator and a restart.
+
+# building
+
+Against the goframework workspace at `~/go/src/goframework.io`, until it
+is published:
+
+```sh
+python3 ~/go/src/goframework.io/tools/app-workspace.py .   # writes go.work (kept out of git)
+./build.sh web                                             # the page (tsc, esbuild), then bin/: the daemon and the three UIs
+GOPROXY=off go test -race ./...                            # the engine, the TUI and GUI against the daemon's calculator, e2e
+GOPROXY=off go generate ./calcapi                          # after changing the API: the Go and TypeScript stubs
+```

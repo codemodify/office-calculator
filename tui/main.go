@@ -1,0 +1,572 @@
+// Command office-calculator-tui is office-calculator's terminal UI, on
+// goframework's terminal-ui: the calculator office-calculatord owns, in a
+// terminal or over SSH, the same one the desktop and web UIs show.
+//
+//	office-calculator-tui                                 the daemon on this machine
+//	office-calculator-tui --daemon ws://host:50110/clients
+//
+// The tabs are the daemon's (calcapi.Mode): Alt+1 to Alt+9 show one,
+// Ctrl+Left and Ctrl+Right (or Ctrl+Page Up and Ctrl+Page Down) the one
+// before and after, a click on its title too. The keys are the tab's
+// keypad's (calcapi.Keypad): the digits and operators as typed, Enter for
+// =, Backspace, Escape for AC, Delete for CE, Ctrl+R, Ctrl+P, Ctrl+Q,
+// Ctrl+L for the memory, and the tab's own; text pasted is typed in. A
+// tab's form (calcapi.Panel) is reached with Tab, its fields committed by
+// Enter or by leaving them (a second Enter, or Ctrl+Enter, presses the
+// section's primary button), Escape going back to the keypad; a table's
+// row has Enter and Delete for its action, a bit table's cell Left, Right,
+// Enter, Space and a click. The mouse clicks the keys, and a line of the
+// tape recalls its result; resting on a tab or a key shows what it does.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/codemodify/office-calculator/calcapi"
+	"github.com/codemodify/office-calculator/engine"
+	"github.com/codemodify/office-calculator/internal/link"
+	"goframework.io/cliflags"
+	"goframework.io/terminal"
+	ui "goframework.io/terminal-ui"
+	widgets "goframework.io/terminal-ui-widgets"
+	"goframework.io/terminal/input"
+)
+
+// Version is office-calculator-tui's.
+const Version = "0.2.0"
+
+type flags struct {
+	Daemon string `flagName:"daemon" flagDescription:"office-calculatord's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
+}
+
+func main() {
+	width := 0
+	if size, err := terminal.SizeOf(os.Stdout); err == nil {
+		width = size.Columns
+	}
+	if err := cliflags.Execute(command, cliflags.HelpWidth(width)); err != nil {
+		fmt.Fprintln(os.Stderr, "office-calculator-tui:", err)
+		os.Exit(1)
+	}
+}
+
+func command() (*cliflags.Command, error) {
+	return &cliflags.Command{
+		Name:        "office-calculator-tui",
+		Description: "office-calculator in a terminal: the calculator office-calculatord owns",
+		Flags:       &flags{},
+		Examples:    []string{"office-calculator-tui", "office-calculator-tui --daemon ws://127.0.0.1:50110/clients"},
+		Handler:     func(invocation *cliflags.Invocation) error { return run(invocation.Flags.(*flags)) },
+	}, nil
+}
+
+func run(given *flags) error {
+	address := given.Daemon
+	if address == "" {
+		var err error
+		if address, err = link.DefaultAddress(); err != nil {
+			return err
+		}
+	}
+	ctx, quit := context.WithCancel(context.Background())
+	defer quit()
+
+	app := ui.New(ui.Options{Mouse: ui.MouseAll, Title: "office-calculator"})
+	view := &view{app: app, ctx: ctx}
+	view.calculator = link.Start(ctx, link.Options{
+		Address: address, Name: "terminal", Version: Version,
+		State: func(state calcapi.State) { app.Do(func() { view.show(state) }) },
+		Connected: func(connected bool) {
+			app.Do(func() {
+				view.display.setConnected(connected)
+				if connected {
+					view.fetchModes()
+				}
+			})
+		},
+		Failed: func(err error) { app.Do(func() { widgets.Notify(app, err.Error(), widgets.Failure) }) },
+	})
+	return app.Run(view.build())
+}
+
+// view is the window's widgets and what they show.
+type view struct {
+	app        *ui.App
+	ctx        context.Context
+	calculator calcapi.Calculator
+
+	calls chan func(ctx context.Context) error
+
+	modes    []calcapi.Mode
+	mode     calcapi.Mode // the tab shown, its keypad
+	target   string       // the tab asked for last, which the next step steps from
+	disabled map[string]bool
+	state    calcapi.State
+	lines    []calcapi.Entry
+	tabKeys  []string // the app's commands of the tabs' keys (Alt+1…), by name
+	keyKeys  []string // the display's and the tape's commands of the tab shown's keys, by name
+
+	tips     *widgets.Tooltips
+	tabs     *widgets.Tabs
+	choosing bool // the tabs are being set to the daemon's, not chosen
+	display  *display
+	keys     *ui.Flex // the keypad, or a form tab's panel
+	grid     *ui.Grid
+	buttons  map[string]*widgets.Button
+	frame    *ui.Flex // the display and the keypad
+	side     *ui.Flex // the panel beside the keypad, over the tape
+	panel    *panel
+	tape     *widgets.List
+	tapeBox  *ui.Flex
+}
+
+func (thisRef *view) build() ui.Widget {
+	thisRef.display = newDisplay(func(text string) {
+		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Type(ctx, text); return err })
+	})
+	thisRef.display.SetPadding(ui.Symmetric(0, 1))
+	thisRef.tips = widgets.AddTooltips(thisRef.app)
+
+	// the tabs are a bar: what a tab shows is below it, the same widgets
+	// for every tab
+	thisRef.tabs = widgets.NewTabs()
+	thisRef.tabs.SetFocusable(false) // the focus stays on the keys; the tabs are clicked, or switched by their keys
+	thisRef.tabs.OnChange(func(index int) {
+		if !thisRef.choosing && index < len(thisRef.modes) {
+			thisRef.setMode(thisRef.modes[index].ID)
+		}
+	})
+
+	thisRef.keys = ui.Column()
+	thisRef.keys.SetHeight(ui.Fill(1))
+	thisRef.frame = ui.Column(thisRef.display, thisRef.keys)
+	thisRef.frame.SetBorder(true, "office-calculator")
+
+	thisRef.panel = newPanel(thisRef)
+
+	thisRef.tape = widgets.NewList(0, thisRef.paintLine)
+	thisRef.tape.OnActivate(func(index int) {
+		if index < len(thisRef.lines) && thisRef.lines[index].Recallable {
+			thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Recall(ctx, index); return err })
+		}
+		thisRef.display.Focus()
+	})
+	thisRef.tape.SetHeight(ui.Fill(1))
+	thisRef.tapeBox = ui.Column(thisRef.tape)
+	thisRef.tapeBox.SetBorder(true, "Tape")
+	thisRef.tapeBox.SetHeight(ui.Fill(1))
+	thisRef.tapeBox.SetHidden(true) // until asked for
+	thisRef.side = ui.Column(thisRef.tapeBox)
+	thisRef.side.SetWidth(ui.Fill(1))
+	thisRef.side.SetHeight(ui.Fill(1))
+
+	thisRef.app.Bind("app.redraw", "f5") // Ctrl+L is MC, as in Windows Calculator
+	thisRef.app.AddCommand(ui.Command{Name: "mode.next", Title: "Next tab", Keys: []string{"ctrl+right", "ctrl+pagedown"}, Run: func() { thisRef.stepMode(+1) }})
+	thisRef.app.AddCommand(ui.Command{Name: "mode.previous", Title: "Tab before", Keys: []string{"ctrl+left", "ctrl+pageup"}, Run: func() { thisRef.stepMode(-1) }})
+	// the tape shows when asked for, in every renderer (Settings.Tape)
+	thisRef.app.AddCommand(ui.Command{Name: "view.tape", Title: "Tape", Keys: []string{"ctrl+t"}, Run: func() {
+		thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = !settings.Tape })
+	}})
+	thisRef.app.AddCommand(ui.Command{Name: "tape.clear", Title: "Clear tape", Keys: []string{"ctrl+k"}, Run: func() {
+		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.ClearTape(ctx); return err })
+	}})
+	thisRef.app.AddCommand(ui.Command{Name: "value.copy", Title: "Copy", Keys: []string{"c"}, Run: thisRef.copy})
+	thisRef.app.AddCommand(ui.Command{Name: "settings.grouping", Title: "1,000", Keys: []string{"ctrl+g"}, Run: func() {
+		thisRef.setting(func(settings *calcapi.Settings) { settings.Grouping = !settings.Grouping })
+	}})
+	thisRef.app.AddCommand(ui.Command{Name: "settings.tax", Title: "Tax rate", Keys: []string{"ctrl+e"}, Run: thisRef.askTaxRate})
+
+	// the tabs are the daemon's; until it answers, the ones this build
+	// knows, which are the same
+	thisRef.setModes(engine.New().Modes())
+
+	hints := widgets.NewKeyHints()
+	hints.SetCommands("mode.next", "view.tape", "value.copy", "tape.clear", "settings.tax", "settings.grouping", "app.quit")
+	body := ui.Row(thisRef.frame, thisRef.side)
+	body.SetHeight(ui.Fill(1))
+	root := ui.Column(thisRef.tabs, body, hints)
+	thisRef.display.Focus()
+	return root
+}
+
+// fetchModes asks the daemon for its tabs, once a connection is made.
+func (thisRef *view) fetchModes() {
+	thisRef.call(func(ctx context.Context) error {
+		modes, err := thisRef.calculator.Modes(ctx)
+		if err == nil {
+			thisRef.app.Do(func() { thisRef.setModes(modes) })
+		}
+		return err
+	})
+}
+
+// setModes shows the tabs, each with its tip (what it is for, and its
+// key), and binds their keys.
+func (thisRef *view) setModes(modes []calcapi.Mode) {
+	thisRef.modes = modes
+	thisRef.choosing = true
+	for thisRef.tabs.Len() > 0 {
+		thisRef.tabs.RemoveTab(thisRef.tabs.Len() - 1)
+	}
+	for _, name := range thisRef.tabKeys {
+		thisRef.app.RemoveCommand(name)
+	}
+	thisRef.tabKeys = nil
+	for index, mode := range modes {
+		title := mode.Title
+		if index < 9 {
+			title = strconv.Itoa(index+1) + " " + title
+		}
+		thisRef.tabs.AddTab(title, nil)
+		thisRef.tabs.SetTabTip(index, tipOf(mode.Summary, mode.Keys[:min(len(mode.Keys), 1)]))
+		id := mode.ID
+		name := "mode." + id
+		thisRef.app.AddCommand(ui.Command{Name: name, Title: mode.Title, Keys: parsed(mode.Keys), Hidden: true, Run: func() { thisRef.setMode(id) }})
+		thisRef.tabKeys = append(thisRef.tabKeys, name)
+	}
+	thisRef.choosing = false
+	shown := thisRef.state.Mode
+	if shown == "" && len(modes) > 0 {
+		shown = calcapi.ModeOffice // the daemon's first tab, until it tells
+	}
+	thisRef.mode = calcapi.Mode{} // the keypad made again: it may have changed
+	thisRef.showMode(shown)
+}
+
+// parsed are the bindings terminal-ui reads, of those given: it reads the
+// web's names as they are ("Enter", "Ctrl+r", "+", "Alt+1").
+func parsed(bindings []string) []string {
+	var keys []string
+	for _, binding := range bindings {
+		if _, err := input.ParseKey(binding); err == nil {
+			keys = append(keys, binding)
+		}
+	}
+	return keys
+}
+
+// bindKeys makes the keyboard's keys of the tab shown's keypad commands of
+// the display and the tape, and so not of a panel's field, whose keys are
+// typed into it; the tab before's go, so each tab's keys are its own (t is
+// TAX+ in Office, tan in Science). A key bound twice presses the first.
+func (thisRef *view) bindKeys(keypad calcapi.Keypad) {
+	for _, name := range thisRef.keyKeys {
+		thisRef.display.RemoveCommand(name)
+		thisRef.tape.RemoveCommand(name)
+	}
+	thisRef.keyKeys = nil
+	bound := map[string]bool{}
+	for _, row := range keypad.Rows {
+		for _, key := range row {
+			for _, binding := range parsed(key.Keys) {
+				if bound[binding] {
+					continue
+				}
+				bound[binding] = true
+				command := ui.Command{Name: "key." + binding, Title: key.Label, Keys: []string{binding}, Hidden: true, Run: thisRef.presser(key.ID)}
+				thisRef.display.AddCommand(command)
+				thisRef.tape.AddCommand(command)
+				thisRef.keyKeys = append(thisRef.keyKeys, command.Name)
+			}
+		}
+	}
+}
+
+// setMode asks the daemon to show a tab, in every renderer.
+func (thisRef *view) setMode(id string) {
+	thisRef.target = id
+	thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.SetMode(ctx, id); return err })
+}
+
+// stepMode shows the tab after the one shown, or before.
+func (thisRef *view) stepMode(step int) {
+	if len(thisRef.modes) == 0 {
+		return
+	}
+	at, from := 0, thisRef.target
+	if from == "" {
+		from = thisRef.mode.ID
+	}
+	for index, mode := range thisRef.modes {
+		if mode.ID == from {
+			at = index
+		}
+	}
+	thisRef.setMode(thisRef.modes[((at+step)%len(thisRef.modes)+len(thisRef.modes))%len(thisRef.modes)].ID)
+}
+
+// showMode shows a tab: its title chosen in the bar, its keypad, and where
+// its panel goes.
+func (thisRef *view) showMode(id string) {
+	if id == thisRef.mode.ID {
+		return
+	}
+	index := -1
+	for at, mode := range thisRef.modes {
+		if mode.ID == id {
+			index = at
+		}
+	}
+	if index < 0 {
+		return
+	}
+	thisRef.mode = thisRef.modes[index]
+	thisRef.choosing = true
+	thisRef.tabs.Select(index)
+	thisRef.choosing = false
+
+	keypad := thisRef.mode.Keypad
+	thisRef.bindKeys(keypad)
+	thisRef.keys.Clear()
+	for _, button := range thisRef.buttons {
+		thisRef.tips.Set(button, "") // gone with the keypad
+	}
+	thisRef.buttons = map[string]*widgets.Button{}
+	thisRef.grid = nil
+	if len(keypad.Rows) > 0 && keypad.Columns > 0 {
+		thisRef.grid = thisRef.keypadGrid(keypad)
+		thisRef.keys.Add(thisRef.grid)
+	}
+	thisRef.frame.SetBorder(true, "office-calculator · "+thisRef.mode.Title)
+	thisRef.placePanel()
+	thisRef.applyDisabled()
+	if thisRef.grid != nil || !thisRef.panel.focusFirst() {
+		thisRef.display.Focus()
+	}
+}
+
+// keypadGrid lays the keys out as the keypad has them.
+func (thisRef *view) keypadGrid(keypad calcapi.Keypad) *ui.Grid {
+	columns := make([]ui.Dimension, keypad.Columns)
+	for index := range columns {
+		columns[index] = ui.Fill(1)
+	}
+	var keys []ui.Widget
+	for _, row := range keypad.Rows {
+		for _, key := range row {
+			button := widgets.NewButton(key.Label, thisRef.presser(key.ID))
+			button.SetFocusable(false) // the keys are typed: Enter is "=", not the button with the focus
+			button.SetPrimary(key.Kind == calcapi.KindEquals)
+			thisRef.tips.Set(button, tipOf(key.Title, key.Keys))
+			thisRef.buttons[key.ID] = button
+			keys = append(keys, button)
+		}
+		for range keypad.Columns - len(row) {
+			keys = append(keys, ui.NewSpacer())
+		}
+	}
+	rows := make([]ui.Dimension, len(keypad.Rows))
+	for index := range rows {
+		rows[index] = ui.Auto()
+	}
+	grid := ui.NewGrid(columns, rows, keys...)
+	gap := 1
+	if len(keypad.Rows) > 6 {
+		gap = 0 // a tall keypad: its rows together, so the screen holds it
+	}
+	grid.SetGap(ui.Size{Width: 1, Height: gap})
+	grid.SetPadding(ui.Symmetric(1, 1))
+	return grid
+}
+
+// tipOf is a tab's or a key's tip: what it does, and its keys, as the
+// desktop UI writes them ("Everyday sums… (Alt+1)").
+func tipOf(text string, keys []string) string {
+	if len(keys) == 0 {
+		return text
+	}
+	return strings.TrimSpace(text + " (" + strings.Join(keys, ", ") + ")")
+}
+
+// width is the calculator's width for a keypad of so many columns.
+func keypadWidth(columns int) int { return max(40, columns*8+4) }
+
+// placePanel puts the panel beside the keypad, over the tape, or where the
+// keypad would be for a tab that is a form, and sizes the calculator.
+func (thisRef *view) placePanel() {
+	widget := thisRef.panel.widget()
+	if thisRef.grid == nil {
+		thisRef.frame.SetWidth(ui.Percent(60))
+		ui.NodeOf(widget).SetHeight(ui.Fill(1))
+		thisRef.panel.scroll.SetHeight(ui.Fill(1))
+		if ui.NodeOf(widget).Parent() != ui.Widget(thisRef.keys) {
+			thisRef.keys.Add(widget)
+		}
+		return
+	}
+	thisRef.frame.SetWidth(ui.Cells(keypadWidth(thisRef.mode.Keypad.Columns)))
+	ui.NodeOf(widget).SetHeight(ui.Fill(1))
+	thisRef.panel.scroll.SetHeight(ui.Fill(1))
+	if ui.NodeOf(widget).Parent() != ui.Widget(thisRef.side) {
+		thisRef.side.Insert(0, widget)
+	}
+}
+
+// sizeTape gives the tape the room beside the keypad, or a few lines of
+// it under a panel shown there, which scrolls.
+func (thisRef *view) sizeTape() {
+	height := ui.Fill(1)
+	if thisRef.grid != nil && !ui.NodeOf(thisRef.panel.widget()).Hidden() {
+		height = ui.Cells(9)
+	}
+	if thisRef.tapeBox.Box().Height != height {
+		thisRef.tapeBox.SetHeight(height)
+	}
+}
+
+// applyDisabled greys out the keys the state says do nothing now.
+func (thisRef *view) applyDisabled() {
+	for id, button := range thisRef.buttons {
+		button.SetDisabled(thisRef.disabled[id])
+	}
+}
+
+func (thisRef *view) presser(id string) func() {
+	return func() {
+		if !thisRef.disabled[id] {
+			thisRef.press(id)
+		}
+	}
+}
+
+func (thisRef *view) press(id string) {
+	thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Press(ctx, id); return err })
+}
+
+// call calls the daemon off the UI goroutine, in the order of the keys
+// pressed, one call at a time; the state comes back as an event, to every
+// renderer.
+func (thisRef *view) call(do func(ctx context.Context) error) {
+	if thisRef.calls == nil {
+		thisRef.calls = make(chan func(ctx context.Context) error, 256)
+		thisRef.app.Go(func(ctx context.Context) {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case next := <-thisRef.calls:
+					if err := next(ctx); err != nil {
+						thisRef.app.Do(func() { widgets.Notify(thisRef.app, err.Error(), widgets.Warning) })
+					}
+				}
+			}
+		})
+	}
+	select {
+	case thisRef.calls <- do:
+	default: // 256 keys ahead of the daemon: this one is dropped
+	}
+}
+
+func (thisRef *view) setting(change func(*calcapi.Settings)) {
+	settings := thisRef.state.Settings
+	change(&settings)
+	thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.SetSettings(ctx, settings); return err })
+}
+
+func (thisRef *view) askTaxRate() {
+	input := widgets.NewInput("Tax rate in percent")
+	input.SetText(thisRef.state.Settings.TaxRate)
+	var dialog *widgets.Dialog
+	submit := func(text string) {
+		dialog.Close()
+		thisRef.setting(func(settings *calcapi.Settings) { settings.TaxRate = strings.TrimSuffix(strings.TrimSpace(text), "%") })
+	}
+	input.OnSubmit(submit)
+	cancel := widgets.NewButton("Cancel", func() { dialog.Close() })
+	set := widgets.NewButton("Set", func() { submit(input.Text()) })
+	set.SetPrimary(true)
+	dialog = widgets.ShowDialog(thisRef.app, "Tax rate", input, cancel, set)
+}
+
+func (thisRef *view) copy() {
+	value := strings.ReplaceAll(thisRef.state.Display, "−", "-")
+	thisRef.app.Clipboard().Copy(value)
+	widgets.Notify(thisRef.app, "Copied "+value, widgets.Info)
+}
+
+// show shows the calculator as the daemon tells it.
+func (thisRef *view) show(state calcapi.State) {
+	if state.Mode != thisRef.state.Mode {
+		thisRef.target = state.Mode // another renderer's choice, or ours come back
+	}
+	thisRef.state = state
+	thisRef.disabled = map[string]bool{}
+	for _, id := range state.Disabled {
+		thisRef.disabled[id] = true
+	}
+	thisRef.panel.set(state.Panel, thisRef.modeTitle(state.Mode))
+	thisRef.showMode(state.Mode)
+	if thisRef.tapeBox.Hidden() == state.Settings.Tape {
+		thisRef.tapeBox.SetHidden(!state.Settings.Tape)
+	}
+	thisRef.sizeTape()
+	thisRef.applyDisabled()
+	thisRef.display.set(state)
+	if state.Notice != "" {
+		widgets.Notify(thisRef.app, state.Notice, widgets.Info)
+	}
+	grown := len(state.Tape) != len(thisRef.lines)
+	thisRef.lines = state.Tape
+	thisRef.tape.SetCount(len(state.Tape))
+	if grown && len(state.Tape) > 0 {
+		thisRef.tape.SetSelected(len(state.Tape) - 1) // the newest in sight
+	}
+	thisRef.tape.Invalidate()
+}
+
+// modeTitle is a tab's title, by its ID.
+func (thisRef *view) modeTitle(id string) string {
+	for _, mode := range thisRef.modes {
+		if mode.ID == id {
+			return mode.Title
+		}
+	}
+	return id
+}
+
+// paintLine draws a line of the tape: an expression and its result at the
+// right, or a desk calculator's number and its mark; a line of another
+// tab than the one shown begins with that tab's name, muted.
+func (thisRef *view) paintLine(painter *ui.Painter, index int, style ui.Style) {
+	if index >= len(thisRef.lines) {
+		return
+	}
+	line := thisRef.lines[index]
+	muted := painter.Theme().Muted
+	muted.Background = style.Background
+	width := painter.Size().Width
+	painter.Fill(ui.Rect{Width: width, Height: 1}, style)
+	x := 1
+	if line.Mode != "" && line.Mode != thisRef.mode.ID {
+		x += painter.Text(x, 0, thisRef.modeTitle(line.Mode), muted) + 1
+	}
+	var left, right string
+	if line.Expression != "" {
+		left, right = line.Expression, "= "+line.Result
+	} else {
+		right = line.Result
+		if line.Mark != "" {
+			right += " " + line.Mark
+		} else {
+			right += "  "
+		}
+		if line.Items > 0 {
+			left = "(" + strconv.Itoa(line.Items) + " items)"
+		}
+	}
+	room := max(width-painter.Width(right)-x-2, 0)
+	if painter.Width(left) > room {
+		left = painter.Model().Truncate(left, room, "…")
+	}
+	if line.Expression != "" {
+		painter.Text(x, 0, left, style)
+	} else {
+		painter.Text(x, 0, left, muted)
+	}
+	painter.Text(max(width-painter.Width(right)-1, 0), 0, right, style)
+}

@@ -23,7 +23,8 @@ a machine can run the daemon without any GUI toolkit.
 
 Built on [goframework](https://goframework.io), against the local
 workspace. What the framework lacks for office-calculator is tracked in
-[`goframework-gaps.md`](goframework-gaps.md). The design draws on a
+goframework's one ledger of app requests (`goframework.io/app-requests.md`).
+The design draws on a
 survey of today's calculators in
 [`docs/calculators-research.md`](docs/calculators-research.md).
 

@@ -133,9 +133,14 @@ func main() {
 			} else if err != nil {
 				return err
 			}
+			// each change sets the newest state, under the service's lock
+			// (R13): a renderer never shows an older state after a newer one
 			calculator = service.New(saved, func(state calcapi.State) {
-				if clients != nil {
-					clients.Publish(calcapi.StateEvent, state)
+				if clients == nil {
+					return
+				}
+				if _, err := clients.SetState(calcapi.StateEvent, state); err != nil {
+					a.Log.Errorf("telling the renderers: %v", err)
 				}
 			}, func() { keeper.Changed() })
 			keeper = statefile.NewSaver(state, "calculator.json", calculator.Saved,
@@ -164,6 +169,7 @@ func main() {
 				Connected:    func(*app.Client) { calculator.Connected(+1) },
 				Disconnected: func(*app.Client, error) { calculator.Connected(-1) },
 			}, app.Implement[calcapi.Calculator](calculator, calcapi.Version))
+			calculator.Publish() // the state as the daemon starts, before any renderer
 			if err := clients.Start(ctx, app.Info{Name: a.Name, Version: a.Version}, a.LogPipe()); err != nil {
 				return err
 			}

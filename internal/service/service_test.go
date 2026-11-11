@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/codemodify/office-calculator/calcapi"
@@ -60,5 +61,28 @@ func TestBasicAndAdvanced(t *testing.T) {
 	fromOld := New(old, func(calcapi.State) {}, nil)
 	if state, _ := fromOld.State(ctx); state.Settings.Advanced || state.Mode != calcapi.ModeSimple || len(state.Modes) != 1 {
 		t.Fatalf("a file with advanced: %s of %v, %+v", state.Mode, state.Modes, state.Settings)
+	}
+}
+
+// The states are told in the order of the changes, under the service's
+// lock (clienthost's SetState, R13): 200 renderers coming at once are told
+// 1, 2 ... 200, never a count after a larger one; and Publish tells the
+// calculator as it is.
+func TestStatesFollowTheChanges(t *testing.T) {
+	var told []int
+	calculator := New(engine.Saved{}, func(state calcapi.State) { told = append(told, state.Clients) }, nil)
+	calculator.Publish()
+	var coming sync.WaitGroup
+	for range 200 {
+		coming.Go(func() { calculator.Connected(+1) })
+	}
+	coming.Wait()
+	if len(told) != 201 {
+		t.Fatalf("told %d states, want 201", len(told))
+	}
+	for i, clients := range told {
+		if clients != i {
+			t.Fatalf("state %d told %d clients: %v", i, clients, told)
+		}
 	}
 }

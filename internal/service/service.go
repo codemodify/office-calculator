@@ -21,8 +21,7 @@ type Service struct {
 	lock       sync.Mutex
 	calculator *engine.Calculator
 	clients    int
-	revision   uint64              // State.Revision: from the start's time in µs, exact in a browser's number
-	publish    func(calcapi.State) // to every renderer
+	publish    func(calcapi.State) // to every renderer, under the lock: clienthost's SetState (R13)
 	changed    func()              // what is kept changed: the daemon's statefile.Saver hears it
 	notice     string              // a passing remark for the next state: "rates updated"
 
@@ -33,12 +32,14 @@ type Service struct {
 }
 
 // New is the calculator as saved; publish tells every renderer of a
-// change, changed (nil for none) that what is kept changed, for the
+// change, called under the service's lock so that the states it sets
+// follow the changes (it must not wait: clienthost's SetState never
+// does), changed (nil for none) that what is kept changed, for the
 // daemon to save it (Saved).
 func New(saved engine.Saved, publish func(calcapi.State), changed func()) *Service {
 	calculator := engine.New()
 	calculator.Restore(saved)
-	return &Service{calculator: calculator, publish: publish, changed: changed, revision: uint64(time.Now().UnixMicro())}
+	return &Service{calculator: calculator, publish: publish, changed: changed}
 }
 
 // Saved is what is kept of the calculator, for the daemon's
@@ -49,15 +50,22 @@ func (thisRef *Service) Saved() engine.Saved {
 	return thisRef.calculator.Save()
 }
 
-// change makes a change under the lock, then tells every renderer and
-// saves what is kept.
+// Publish tells every renderer the calculator as it is now: the daemon
+// calls it as it starts, its states not kept across a restart.
+func (thisRef *Service) Publish() {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	thisRef.publish(thisRef.stateLocked())
+}
+
+// change makes a change and tells every renderer under the lock, so two
+// changes' states never cross, then saves what is kept.
 func (thisRef *Service) change(change func(c *engine.Calculator)) calcapi.State {
 	thisRef.lock.Lock()
 	change(thisRef.calculator)
-	thisRef.revision++
 	state := thisRef.stateLocked()
-	thisRef.lock.Unlock()
 	thisRef.publish(state)
+	thisRef.lock.Unlock()
 	if thisRef.changed != nil {
 		thisRef.changed()
 	}
@@ -67,7 +75,6 @@ func (thisRef *Service) change(change func(c *engine.Calculator)) calcapi.State 
 func (thisRef *Service) stateLocked() calcapi.State {
 	state := thisRef.calculator.State()
 	state.Clients = thisRef.clients
-	state.Revision = thisRef.revision
 	if thisRef.notice != "" {
 		state.Notice, thisRef.notice = thisRef.notice, ""
 	}

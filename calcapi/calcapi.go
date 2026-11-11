@@ -25,10 +25,10 @@ import (
 )
 
 //go:generate go run goframework.io/app-plugin/stub Calculator
-//go:generate go run goframework.io/app-plugin/stub -typescript ../wui/web/src/calcapi.ts -client app-client-typescript -events Calculator=CalculatorEvents Calculator
+//go:generate go run goframework.io/app-plugin/stub -typescript ../wui/web/src/calcapi.ts -client app-client-typescript -states Calculator=CalculatorStates Calculator
 
 // Version is the API's version.
-const Version = "2.1.0"
+const Version = "2.2.0"
 
 // SocketName is the daemon's Unix socket's name in the user's runtime
 // folder (goframework.io/vfs-source-disk's UserPlaces for
@@ -68,12 +68,13 @@ type Calculator interface {
 	Evaluate(ctx context.Context, expression string) (Result, error)
 }
 
-// StateEvent is published to every renderer, with the State, each time the
-// calculator changes.
+// StateEvent is the daemon's state (app-spec's states, R13): every
+// renderer is given the newest State at each connection, then each newer
+// one, never an older one after a newer one.
 const StateEvent = "calculator.state"
 
-// CalculatorEvents are the events the daemon publishes.
-var CalculatorEvents = protocol.Events{StateEvent: State{}}
+// CalculatorStates are the states the daemon keeps.
+var CalculatorStates = protocol.States{StateEvent: State{}}
 
 // The tabs' IDs, in their order.
 const (
@@ -165,11 +166,6 @@ type State struct {
 	Settings Settings `json:"settings"`
 	// Clients is how many renderers show this calculator now.
 	Clients int `json:"clients"`
-	// Revision grows with each change, and across the daemon's restarts: a
-	// state reaches a renderer by its event and by the answer to State,
-	// which may come after a newer event, so a renderer shows a state
-	// only if its Revision is not below the one it shows.
-	Revision uint64 `json:"revision"`
 }
 
 // Readout is a line under the display.

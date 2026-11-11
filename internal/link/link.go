@@ -8,12 +8,10 @@ import (
 	"errors"
 	"path/filepath"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/codemodify/office-calculator/calcapi"
 	client "goframework.io/app-plugin/client"
-	"goframework.io/app-spec/protocol"
 	disk "goframework.io/vfs-source-disk"
 
 	// ws:// addresses too: --daemon ws://host:50110/clients
@@ -74,13 +72,6 @@ func StatusText(status client.Status) (string, bool) {
 // returns the calculator's API at once: its calls fail with
 // client.ErrNotConnected while there is no connection.
 func Start(ctx context.Context, options Options) calcapi.Calculator {
-	var calculator calcapi.Calculator
-	var shown latest
-	show := func(state calcapi.State) {
-		if shown.newer(state.Revision) {
-			options.State(state)
-		}
-	}
 	connection, err := client.New(client.Options{
 		Address: options.Address, Name: options.Name, Version: options.Version, Reconnect: true,
 		Status: func(status client.Status) {
@@ -93,23 +84,16 @@ func Start(ctx context.Context, options Options) calcapi.Calculator {
 			<-ctx.Done()
 			options.Connected(false)
 		},
-		// at each connection the calculator as it is now, read again while
-		// the call fails (the daemon keeps no events: no cursor)
-		Reload: func(ctx context.Context, _ *client.Connection) (protocol.Cursor, error) {
-			state, err := calculator.State(ctx)
-			if err == nil {
-				show(state)
-			}
-			return protocol.Cursor{}, err
-		},
-	}, client.OnEvent(calcapi.StateEvent, func(_ context.Context, next calcapi.State) { show(next) }))
+		// the newest state at each connection, then each newer one, never an
+		// older one after a newer one (app-spec's states, R13)
+	}, client.OnState(calcapi.StateEvent, func(_ context.Context, state calcapi.State) { options.State(state) }))
 	if err != nil {
 		if options.Failed != nil {
 			options.Failed(err)
 		}
 		return calcapi.NewCalculator(failing{err})
 	}
-	calculator = calcapi.NewCalculator(connection)
+	calculator := calcapi.NewCalculator(connection)
 	connection.Start()
 	go func() {
 		select {
@@ -123,24 +107,6 @@ func Start(ctx context.Context, options Options) calcapi.Calculator {
 		connection.Close()
 	}()
 	return calculator
-}
-
-// latest is the Revision of the state a renderer was told last: the
-// answer to State may come after a newer state's event.
-type latest struct {
-	lock     sync.Mutex
-	revision uint64
-}
-
-// newer says whether a state of revision is to be shown, and keeps it if so.
-func (thisRef *latest) newer(revision uint64) bool {
-	thisRef.lock.Lock()
-	defer thisRef.lock.Unlock()
-	if revision < thisRef.revision {
-		return false
-	}
-	thisRef.revision = revision
-	return true
 }
 
 // failing is the caller of a connection that could not be made: every call

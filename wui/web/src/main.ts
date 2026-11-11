@@ -5,7 +5,7 @@
 // and the panel of the tab shown, the tape), and passes on what is done.
 
 import { connect, NotConnectedError, type Status } from "app-client-typescript";
-import { calculatorEvents, newCalculator, StateEvent } from "./calcapi.ts";
+import { calculatorStates, newCalculator, StateEvent } from "./calcapi.ts";
 import type { Calculator, Entry, Key, Keypad, Mode, Settings, State } from "./calcapi.ts";
 import { isField, PanelView } from "./panel.ts";
 
@@ -16,7 +16,8 @@ let allModes: Mode[] = []; // the daemon's tabs
 let modes: Mode[] = []; // those shown (State.modes), in the tab bar
 let shownIDs = ""; // their IDs, as the tab bar was built for them
 let mode: Mode | undefined; // the tab shown, whose keypad is drawn
-let state: State | undefined;
+let state: State | undefined; // the state shown
+let newest: State | undefined; // the daemon's newest, shown once the tabs are here
 // how the connection stands, "" once connected, and whether that is a
 // problem: the words internal/link's StatusText gives the Go UIs (R9)
 let link = { text: "connecting…", problem: false };
@@ -258,8 +259,6 @@ $("clear-tape").addEventListener("click", () => call((c) => c.ClearTape()));
 // --- showing the state --------------------------------------------------------
 
 function render(next: State): void {
-	// the answer to State may come after a newer state's event
-	if (state && next.revision < state.revision) return;
 	state = next;
 	showModes(next.modes);
 	if (next.mode !== mode?.id) {
@@ -425,16 +424,24 @@ function start(): void {
 			link = statusText(status);
 			renderStatus();
 		},
-		// at each connection the tabs and the calculator as they are now, read
-		// again while a call fails
+		// at each connection the tabs, read again while the call fails; the
+		// state comes on its own (states), shown once the tabs are here
 		onReload: async () => {
 			if (!calculator) return;
 			allModes = (await calculator.Modes()) ?? [];
 			mode = undefined;
 			shownIDs = ""; // the tab bar built again
-			render(await calculator.State());
+			if (newest) render(newest);
 		},
-		events: calculatorEvents({ [StateEvent]: (next) => allModes.length && render(next) }),
+		// the newest state at each connection, then each newer one, never an
+		// older one after a newer one (R13)
+		states: calculatorStates({
+			[StateEvent]: (next, _revision, deleted) => {
+				if (deleted) return; // the daemon never deletes it
+				newest = next;
+				if (allModes.length) render(next);
+			},
+		}),
 	}).catch((error) => toast(String(error))); // refused
 }
 

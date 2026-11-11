@@ -26,6 +26,7 @@ import (
 	"github.com/codemodify/office-calculator/internal/rates"
 	"github.com/codemodify/office-calculator/internal/service"
 	app "goframework.io/app-as-service-w-plugins"
+	"goframework.io/app-spec/kit/clienthost"
 	config "goframework.io/config-json"
 	source "goframework.io/config-source-file"
 	logconfig "goframework.io/logging-config"
@@ -154,6 +155,9 @@ func main() {
 			clients = app.NewClients(app.ClientsConfig{
 				Listen:  config.Listen,
 				Origins: config.Origins,
+				// office-calculator-wui, on this machine, says where each
+				// browser is (R47)
+				Proxies: clienthost.Proxies{Trusted: []string{clienthost.Loopback}},
 				// everyone on this machine: the daemon listens on a socket of the
 				// user's and on the loopback interface
 				Local:        true,

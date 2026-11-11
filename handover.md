@@ -116,6 +116,12 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   added: TestThePage, TestNamesThatAreNot, daemon's
   TestTheDefaultOriginsAreTheWebUIs. Ledger R38 can move to Closed: it is
   committed.
+- **R47:** the WUI's proxy sets the Forwarded header for each browser
+  (networking-http-server's `Forward`), and office-calculatord takes it
+  from the loopback interface (clienthost's `Proxies`), so
+  `Client.Address` is the browser's, the WUI's in `Via`. Nothing reads
+  it yet; `Local` still lets every client through the WUI in as local.
+  Test: wui/internal/server's TestTheDaemonIsToldTheBrowsersAddress.
 
 - **R39 and R16 (2026-11-10, uncommitted):** round 2 of the framework
   adopted, every UI checked:

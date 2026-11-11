@@ -11,7 +11,9 @@
 // against the origins it lists (app.ClientsConfig.Origins, made by
 // OriginsOf from the same address and names). Without these, any web page
 // open in the person's browser could drive the daemon through it
-// (goframework's review, 2026-11-03; ledger R25, R38).
+// (goframework's review, 2026-11-03; ledger R25, R38). The daemon is told
+// each browser's address (httpserver.Forward: the Forwarded header, what
+// the browser sent replaced), which it takes from this machine alone (R47).
 package server
 
 import (
@@ -79,15 +81,19 @@ func New(config Config) (handler http.Handler, err error) {
 // proxy passes the page's WebSocket on to the daemon with the page's Origin
 // as the browser sent it, so that the daemon's own check (its Origins:
 // the same origins by default) refuses what Origins let through by
-// mistake, 403, which comes back to the browser as it is (R25).
+// mistake, 403, which comes back to the browser as it is (R25); and with
+// the browser's address in Forwarded, browsers coming to this server
+// directly (R47).
 func proxy(target *url.URL, log func(string, ...any)) http.Handler {
 	upstream := *target
 	upstream.Scheme = map[string]string{"ws": "http", "wss": "https"}[target.Scheme]
+	forward := httpserver.Forward(httpserver.Proxies{})
 	return &httputil.ReverseProxy{
 		Rewrite: func(request *httputil.ProxyRequest) {
 			request.Out.URL.Scheme, request.Out.URL.Host, request.Out.URL.Path = upstream.Scheme, upstream.Host, upstream.Path
 			request.Out.URL.RawPath = ""
 			request.Out.Host = upstream.Host
+			forward(request.Out, request.In)
 		},
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {

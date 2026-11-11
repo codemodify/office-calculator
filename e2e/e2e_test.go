@@ -4,93 +4,27 @@ package e2e
 
 import (
 	"context"
-	"fmt"
-	"net"
-	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/codemodify/office-calculator/calcapi"
 	"github.com/codemodify/office-calculator/internal/link"
+	"goframework.io/app-plugin/apptest"
 )
 
-// ports are the daemons' WebSocket ports, by their home.
-var ports = map[string]int{}
-
-// daemon builds office-calculatord and starts it with its folders in a
-// temporary one and its WebSocket on a free port; it is stopped at the
-// test's end. It returns its Unix socket's and WebSocket's addresses.
-// R27: the folders by hand and the dialling until it listens, until the
-// framework's test harness (per-test folders, NOTIFY_SOCKET readiness).
-func daemon(t *testing.T, home string) (socket, websocket string, stop func()) {
+// daemon starts office-calculatord (built by apptest.Build) in the test's
+// folders, its WebSocket on the port given there, and returns once it
+// listens (READY=1); it is stopped at the test's end. It returns its Unix
+// socket's and WebSocket's addresses.
+func daemon(t *testing.T, binary string, places *apptest.Places, port string) (socket, websocket string, process *apptest.Process) {
 	t.Helper()
-	binary := filepath.Join(t.TempDir(), "office-calculatord")
-	build := exec.Command("go", "build", "-o", binary, "../daemon")
-	build.Env = append(os.Environ(), "GOPROXY=off")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building the daemon: %v\n%s", err, output)
-	}
-	port := ports[home]
-	if port == 0 { // the same port again for a daemon started again
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		port = listener.Addr().(*net.TCPAddr).Port
-		listener.Close()
-		ports[home] = port
-	}
-	runtime := filepath.Join(home, "runtime")
-	os.MkdirAll(runtime, 0o700)
-	socket = "unix://" + filepath.ToSlash(filepath.Join(runtime, "calc.sock"))
-	websocket = fmt.Sprintf("ws://127.0.0.1:%d/clients", port)
-	config := filepath.Join(home, "config", "office-calculator")
-	os.MkdirAll(config, 0o700)
-	os.WriteFile(filepath.Join(config, "office-calculatord.json"), []byte(fmt.Sprintf(`{"listen": [%q, %q]}`, socket, websocket)), 0o600)
-
-	command := exec.Command(binary)
-	command.Env = append(os.Environ(),
-		"XDG_CONFIG_HOME="+filepath.Join(home, "config"), "XDG_STATE_HOME="+filepath.Join(home, "state"),
-		"XDG_DATA_HOME="+filepath.Join(home, "data"), "XDG_CACHE_HOME="+filepath.Join(home, "cache"),
-		"XDG_RUNTIME_DIR="+runtime)
-	command.Stdout, command.Stderr = os.Stderr, os.Stderr
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
-	// R27: listening before the renderers dial: one that dials too early waits
-	// out the client's backoff (1 s, 2 s, 4 s...), past the test's deadlines
-	// on a busy machine
-	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		unix, errUnix := net.Dial("unix", strings.TrimPrefix(socket, "unix://"))
-		tcp, errTCP := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if errUnix == nil {
-			unix.Close()
-		}
-		if errTCP == nil {
-			tcp.Close()
-		}
-		if errUnix == nil && errTCP == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			command.Process.Kill()
-			t.Fatalf("the daemon is not listening: %v, %v", errUnix, errTCP)
-		}
-	}
-	stopped := false
-	stop = func() {
-		if !stopped {
-			stopped = true
-			command.Process.Signal(os.Interrupt)
-			command.Wait()
-		}
-	}
-	t.Cleanup(stop)
-	return socket, websocket, stop
+	socket = "unix://" + filepath.ToSlash(filepath.Join(places.Runtime, "calc.sock"))
+	websocket = "ws://" + port + "/clients"
+	places.Set("OFFICE_CALCULATORD_LISTEN", socket+","+websocket)
+	process = apptest.Start(t, binary, apptest.Options{Env: places.Environ(), Addresses: []string{socket, port}})
+	return socket, websocket, process
 }
 
 // renderer is a renderer's side: the calculator's API and the last state
@@ -135,8 +69,8 @@ func (thisRef *renderer) wait(t *testing.T, what string, condition func(calcapi.
 }
 
 func TestTwoRenderersOneCalculator(t *testing.T) {
-	home := t.TempDir()
-	socket, websocket, stop := daemon(t, home)
+	binary, places, port := apptest.Build(t, "../daemon"), apptest.NewPlaces(t), apptest.Address(t)
+	socket, websocket, first := daemon(t, binary, places, port)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -212,12 +146,14 @@ func TestTwoRenderersOneCalculator(t *testing.T) {
 
 	// what is kept, kept across a restart, but Advanced: it starts basic, on
 	// Simple; the renderers connect again by themselves
-	stop()
+	if err := first.Stop(); err != nil {
+		t.Fatalf("stopping the daemon: %v", err)
+	}
 	terminal.wait(t, "the terminal's connection ends", func(calcapi.State) bool {
 		_, err := terminal.calculator.State(ctx)
 		return err != nil
 	})
-	daemon(t, home)
+	daemon(t, binary, places, port) // the same folders, the same port
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		state, err := web.calculator.State(ctx) // through the new daemon, once the web connected again

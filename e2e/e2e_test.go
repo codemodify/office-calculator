@@ -24,6 +24,8 @@ var ports = map[string]int{}
 // daemon builds office-calculatord and starts it with its folders in a
 // temporary one and its WebSocket on a free port; it is stopped at the
 // test's end. It returns its Unix socket's and WebSocket's addresses.
+// R27: the folders by hand and the dialling until it listens, until the
+// framework's test harness (per-test folders, NOTIFY_SOCKET readiness).
 func daemon(t *testing.T, home string) (socket, websocket string, stop func()) {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "office-calculatord")
@@ -59,7 +61,7 @@ func daemon(t *testing.T, home string) (socket, websocket string, stop func()) {
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	// listening before the renderers dial: one that dials too early waits
+	// R27: listening before the renderers dial: one that dials too early waits
 	// out the client's backoff (1 s, 2 s, 4 s...), past the test's deadlines
 	// on a busy machine
 	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {

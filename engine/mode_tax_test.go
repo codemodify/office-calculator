@@ -490,7 +490,7 @@ func TestTaxSaveRestore(t *testing.T) {
 }
 
 func TestTaxInCalculator(t *testing.T) {
-	c := New()
+	c := newAdvanced()
 	if !c.SetMode(calcapi.ModeTax) {
 		t.Fatal("no TAX tab")
 	}

@@ -1,0 +1,64 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/codemodify/office-calculator/calcapi"
+	"github.com/codemodify/office-calculator/engine"
+)
+
+// restart is what the daemon does across a restart: what Saved gives,
+// written as JSON (vfs-statefile), read back into a new Service.
+func restart(t *testing.T, before *Service) *Service {
+	t.Helper()
+	data, err := json.Marshal(before.Saved())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved engine.Saved
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	return New(saved, func(calcapi.State) {}, nil)
+}
+
+func TestBasicAndAdvanced(t *testing.T) {
+	ctx := context.Background()
+	var published []calcapi.State
+	calculator := New(engine.Saved{}, func(state calcapi.State) { published = append(published, state) }, nil)
+	state, _ := calculator.State(ctx)
+	if state.Settings.Advanced || state.Mode != calcapi.ModeSimple || !slices.Equal(state.Modes, []string{calcapi.ModeSimple}) {
+		t.Fatalf("starts %s of %v, %+v", state.Mode, state.Modes, state.Settings)
+	}
+	if _, err := calculator.SetMode(ctx, calcapi.ModeOffice); !errors.Is(err, errHidden) {
+		t.Fatalf("a hidden tab: %v", err)
+	}
+	if _, err := calculator.SetMode(ctx, "nonsense"); !errors.Is(err, errNoMode) {
+		t.Fatalf("no such tab: %v", err)
+	}
+	// Advanced, told to every renderer
+	settings := state.Settings
+	settings.Advanced = true
+	if state, _ = calculator.SetSettings(ctx, settings); len(state.Modes) != 9 || len(published[len(published)-1].Modes) != 9 {
+		t.Fatalf("advanced: %v", state.Modes)
+	}
+	if state, err := calculator.SetMode(ctx, calcapi.ModeProgrammer); err != nil || state.Mode != calcapi.ModeProgrammer {
+		t.Fatalf("Programmer while advanced: %v %s", err, state.Mode)
+	}
+	// a restart starts basic, on Simple
+	again := restart(t, calculator)
+	if state, _ := again.State(ctx); state.Settings.Advanced || state.Mode != calcapi.ModeSimple || len(state.Modes) != 1 {
+		t.Fatalf("after a restart: %s of %v, %+v", state.Mode, state.Modes, state.Settings)
+	}
+	// and so does a file that says advanced
+	var old engine.Saved
+	json.Unmarshal([]byte(`{"version":2,"mode":"office","settings":{"places":-1,"rounding":"5/4","grouping":true,"taxRate":"20","advanced":true}}`), &old)
+	fromOld := New(old, func(calcapi.State) {}, nil)
+	if state, _ := fromOld.State(ctx); state.Settings.Advanced || state.Mode != calcapi.ModeSimple || len(state.Modes) != 1 {
+		t.Fatalf("a file with advanced: %s of %v, %+v", state.Mode, state.Modes, state.Settings)
+	}
+}

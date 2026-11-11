@@ -31,6 +31,14 @@ survey of today's calculators in
 
 # tabs
 
+It starts basic: Simple's keypad alone, no tab bar. **Advanced** shows
+all nine tabs: `Ctrl+A` in the TUI (its key hints say "^A Advanced") and
+the window, `Alt+A` in the browser (where Ctrl+A selects the page), or the
+"Advanced" box beside "Show tape". Like the tape, it shows in every UI at
+once; unlike it, it is never kept: every start of the daemon is basic
+again. Going basic from another tab shows Simple; each tab keeps its work
+for when Advanced comes back.
+
 Nine tabs, switched with `Alt+1`…`Alt+9` (`Ctrl+Alt+1`… in a browser) or
 the tab bar. The tab shown is shared: switch in the terminal and the
 window and the browser switch too. All the tabs share one memory, one
@@ -40,7 +48,7 @@ tab; something half-typed stays in its tab until you come back.
 | Tab | Takes | For |
 | --- | --- | --- |
 | 1 Simple | expressions | everyday sums: + − × ÷, %, parentheses, √, x², 1/x |
-| 2 Office | an adding machine | a desk calculator (the default): + and − add to a running total with its item count, ◇ subtotal, ∗ total onto the tape and into GT, # a number not added, × ÷ with =, `100 + 10 %` = 110, AVG, TAX±, COST/SELL/MARGIN (any two give the third), Casio's MU, Δ%, DEC and RND (5/4, up, down, even) |
+| 2 Office | an adding machine | a desk calculator: + and − add to a running total with its item count, ◇ subtotal, ∗ total onto the tape and into GT, # a number not added, × ÷ with =, `100 + 10 %` = 110, AVG, TAX±, COST/SELL/MARGIN (any two give the third), Casio's MU, Δ%, DEC and RND (5/4, up, down, even) |
 | 3 TAX | a form | net ⇄ tax ⇄ gross from any one of them, named rates you edit, and an invoice: lines with their own rates, totals per rate, onto the tape |
 | 4 Currency | a form | conversion at the European Central Bank's daily rates (fetched by the daemon only when you press Update rates), or rates set by hand; exact cross rates |
 | 5 Science | expressions | sin cos tan and their inverses, sinh cosh tanh, ln log eˣ 10ˣ, x² x³ xʸ √ ∛, π e n!, degrees or radians |
@@ -89,6 +97,9 @@ result back into the expression. Each UI also has:
   window, `Alt+T` in the browser (a page cannot have Ctrl+T), or the
   "Show tape" box; it is a setting, so it shows in every UI and stays as
   you left it;
+- every tab (Advanced) or Simple's alone: `Ctrl+A` in the TUI and the
+  window, `Alt+A` in the browser, or the "Advanced" box; in every UI, for
+  the daemon's run only;
 - clear the tape (`Ctrl+K` in the TUI);
 - set the tax rate (`Ctrl+E` in the TUI);
 - angles in degrees or radians (`Ctrl+D` in the TUI);

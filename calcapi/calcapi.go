@@ -28,7 +28,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub -typescript ../wui/web/src/calcapi.ts -client app-client-typescript -events Calculator=CalculatorEvents Calculator
 
 // Version is the API's version.
-const Version = "2.0.0"
+const Version = "2.1.0"
 
 // SocketName is the daemon's Unix socket's name in the user's runtime
 // folder (goframework.io/vfs-source-disk's UserPlaces for
@@ -40,9 +40,11 @@ type Calculator interface {
 	// State is the calculator as it is now.
 	State(ctx context.Context) (State, error)
 	// Modes are the tabs, in their order, each with its keypad: all of
-	// them at once, so a renderer switches tabs without asking.
+	// them at once, so a renderer switches tabs without asking. Which of
+	// them are shown now is State.Modes.
 	Modes(ctx context.Context) ([]Mode, error)
-	// SetMode shows another tab (Mode.ID), in every renderer.
+	// SetMode shows another tab (Mode.ID), in every renderer; an error for
+	// a tab not shown now (not in State.Modes).
 	SetMode(ctx context.Context, mode string) (State, error)
 	// Press presses a key of the tab shown (Key.ID).
 	Press(ctx context.Context, key string) (State, error)
@@ -116,6 +118,10 @@ const (
 type State struct {
 	// Mode is the tab shown (Mode.ID).
 	Mode string `json:"mode"`
+	// Modes are the tabs a renderer shows (Mode.ID), in their order: only
+	// Simple until Settings.Advanced shows them all. A renderer hides its
+	// tab bar while there is one.
+	Modes []string `json:"modes"`
 	// Expression is the line above the display: what is typed ("1,250 ×
 	// (3 + 4"), after "=" what was worked out (ending in " ="), in Office
 	// the operation waiting ("1,250 ×").
@@ -214,6 +220,10 @@ type Settings struct {
 	// Tape shows the tape beside the calculator, in every renderer; hidden
 	// until the person asks for it.
 	Tape bool `json:"tape,omitempty"`
+	// Advanced shows every tab, in every renderer; without it only Simple
+	// is shown (State.Modes). Each run of the daemon starts without it: it
+	// lasts until the daemon stops, and is never kept.
+	Advanced bool `json:"advanced,omitempty"`
 }
 
 // Auto is Settings.Places for as many decimals as a number needs.

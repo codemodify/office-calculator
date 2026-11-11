@@ -18,9 +18,15 @@ import (
 )
 
 // start runs the view against the daemon's calculator in this process, as
-// a renderer connected to it, showing the tab given; change, when given,
-// changes each state before the view is told it.
+// a renderer connected to it, every tab shown (Settings.Advanced), showing
+// the tab given; change, when given, changes each state before the view
+// is told it.
 func start(t *testing.T, mode string, change func(*calcapi.State), options ...uitest.Option) (*uitest.Driver, *view) {
+	return startAs(t, true, mode, change, options...)
+}
+
+// startAs is start, advanced or basic, as a daemon starts.
+func startAs(t *testing.T, advanced bool, mode string, change func(*calcapi.State), options ...uitest.Option) (*uitest.Driver, *view) {
 	driver := uitest.NewDriver(t, append([]uitest.Option{uitest.Size(110, 34), uitest.WithOptions(ui.Options{Mouse: ui.MouseAll})}, options...)...)
 	thisRef := &view{app: driver.App, ctx: context.Background()}
 	calculator := service.New(engine.Saved{}, func(state calcapi.State) {
@@ -35,6 +41,14 @@ func start(t *testing.T, mode string, change func(*calcapi.State), options ...ui
 	thisRef.fetchModes()
 	calculator.Connected(+1)
 	driver.Wait(func() bool { return thisRef.state.Clients == 1 })
+	if advanced {
+		settings := thisRef.state.Settings
+		settings.Advanced = true
+		if _, err := calculator.SetSettings(context.Background(), settings); err != nil {
+			t.Fatal(err)
+		}
+		driver.Wait(func() bool { return len(thisRef.modes) == 9 })
+	}
 	if _, err := calculator.SetMode(context.Background(), mode); err != nil {
 		t.Fatal(err)
 	}
@@ -481,4 +495,48 @@ func TestConnectionStatus(t *testing.T) {
 	driver.Wait(func() bool { return strings.Contains(driver.Screen(), "● can't reach the daemon, retrying in 4s") })
 	driver.App.Do(func() { thisRef.display.setLink("", false) })
 	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "can't reach") })
+}
+
+// The terminal starts basic: Simple's keypad, no tab bar, Alt+2 doing
+// nothing; Ctrl+A (its hint shown) shows every tab, and again goes back to
+// Simple, the bar hidden.
+func TestAdvancedToggle(t *testing.T) {
+	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
+	screen := driver.Screen()
+	if len(thisRef.modes) != 1 || thisRef.tabs.Len() != 1 || !thisRef.tabs.Hidden() || strings.Contains(screen, "2 Office") {
+		t.Fatalf("the tab bar while basic (%d tabs):\n%s", thisRef.tabs.Len(), screen)
+	}
+	if !strings.Contains(screen, "^A Advanced") || strings.Contains(screen, "Next tab") || strings.Contains(screen, "Tax rate") {
+		t.Fatalf("the hints while basic:\n%s", screen)
+	}
+	if _, ok := thisRef.buttons[calcapi.KeyEquals]; !ok {
+		t.Fatalf("Simple's keypad is not shown:\n%s", screen)
+	}
+	screenshot(t, driver, "tui-basic.txt")
+	driver.Press("alt+2")
+	driver.Type("7")
+	driver.Wait(func() bool { return thisRef.state.Display == "7" })
+	if thisRef.state.Mode != calcapi.ModeSimple {
+		t.Fatalf("Alt+2 while basic showed %s", thisRef.state.Mode)
+	}
+
+	driver.Press("ctrl+a")
+	driver.Wait(func() bool {
+		return thisRef.state.Settings.Advanced && thisRef.tabs.Len() == 9 && !thisRef.tabs.Hidden()
+	})
+	driver.Wait(func() bool {
+		return strings.Contains(driver.Screen(), "2 Office") && strings.Contains(driver.Screen(), "Next tab")
+	})
+	if thisRef.tabs.Selected() != 0 {
+		t.Fatalf("the bar shows tab %d", thisRef.tabs.Selected())
+	}
+	driver.Press("alt+7")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeProgrammer && thisRef.tabs.Selected() == 6 })
+	screenshot(t, driver, "tui-advanced.txt")
+
+	driver.Press("ctrl+a")
+	driver.Wait(func() bool {
+		return !thisRef.state.Settings.Advanced && thisRef.mode.ID == calcapi.ModeSimple && thisRef.tabs.Len() == 1 && thisRef.tabs.Hidden()
+	})
+	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "2 Office") })
 }

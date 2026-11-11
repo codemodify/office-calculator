@@ -624,7 +624,7 @@ func TestDatesSaveRestore(t *testing.T) {
 }
 
 func TestDatesInCalculator(t *testing.T) {
-	c := New()
+	c := newAdvanced()
 	if !c.SetMode(calcapi.ModeDates) {
 		t.Fatal("no Date & units tab")
 	}
@@ -647,7 +647,7 @@ func TestDatesInCalculator(t *testing.T) {
 		t.Errorf("carried: %q", state.Display)
 	}
 	saved := c.Save()
-	again := New()
+	again := newAdvanced()
 	again.Restore(saved)
 	again.SetMode(calcapi.ModeDates)
 	if state = again.State(); state.Display != "0.6096" {

@@ -479,7 +479,7 @@ func TestFinancialTakeAndSwitch(t *testing.T) {
 		t.Errorf("actions %+v", state.Panel.Sections[1].Actions)
 	}
 	// carried to the tab through the calculator
-	calculator := New()
+	calculator := newAdvanced()
 	calculator.SetMode(calcapi.ModeFinancial)
 	if err := calculator.SetField("pv", "1000"); err != nil {
 		t.Fatal(err)

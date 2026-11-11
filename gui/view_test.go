@@ -21,8 +21,14 @@ import (
 )
 
 // start runs the view in an offscreen window against the daemon's
-// calculator in this process, as a renderer connected to it.
+// calculator in this process, as a renderer connected to it, every tab
+// shown (Settings.Advanced).
 func start(t *testing.T) (*ui.Application, *ui.Window, *view) {
+	return startAs(t, true)
+}
+
+// startAs is start, advanced or basic, as a daemon starts.
+func startAs(t *testing.T, advanced bool) (*ui.Application, *ui.Window, *view) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	application := ui.New(ui.Options{Headless: true, Scale: 1, DisableLookWatch: true})
 	window, err := application.NewWindow(platform.WindowOptions{Title: "office-calculator", Width: 1240, Height: 760, Headless: true})
@@ -35,6 +41,15 @@ func start(t *testing.T) (*ui.Application, *ui.Window, *view) {
 		application.Post(func() { thisRef.show(state) })
 	}, nil)
 	thisRef.calculator = calculator
+	if advanced {
+		state, _ := calculator.State(context.Background())
+		state.Settings.Advanced = true
+		calculator.SetSettings(context.Background(), state.Settings)
+	}
+	shown := 1
+	if advanced {
+		shown = 9
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	thisRef.start(ctx)
@@ -42,7 +57,9 @@ func start(t *testing.T) (*ui.Application, *ui.Window, *view) {
 	thisRef.screen.setLink("", false) // as link.Start tells it once connected
 	thisRef.connected(true)
 	calculator.Connected(+1)
-	wait(t, application, func() bool { return thisRef.state.Clients == 1 && len(thisRef.modes) == 9 && thisRef.mode.ID != "" })
+	wait(t, application, func() bool {
+		return thisRef.state.Clients == 1 && len(thisRef.all) == 9 && len(thisRef.modes) == shown && thisRef.mode.ID != ""
+	})
 	return application, window, thisRef
 }
 
@@ -374,6 +391,46 @@ func TestTapeToggle(t *testing.T) {
 	frame(t, application, window, "gui-tape-shown.png")
 	thisRef.key(widget.KeyEvent{Key: platform.KeyT, Rune: 't', Mods: platform.ModCtrl})
 	wait(t, application, func() bool { return !thisRef.state.Settings.Tape && strings.HasSuffix(thisRef.built, "false") })
+}
+
+// The window starts basic: Simple's keypad, no tab bar; Ctrl+A or the
+// Advanced box shows every tab, and back to basic shows Simple again.
+func TestAdvancedToggle(t *testing.T) {
+	application, window, thisRef := startAs(t, false)
+	if thisRef.state.Mode != calcapi.ModeSimple || thisRef.mode.ID != calcapi.ModeSimple || len(thisRef.modes) != 1 {
+		t.Fatalf("starts on %s with %d tabs", thisRef.state.Mode, len(thisRef.modes))
+	}
+	if thisRef.tabs.Visible() || thisRef.advanced.Checked || thisRef.taxRow.Visible() {
+		t.Fatal("the tab bar, Office's tax rate, or Advanced checked, while basic")
+	}
+	if _, ok := thisRef.keys[calcapi.KeyEquals]; !ok {
+		t.Fatal("Simple's keypad is not shown")
+	}
+	// the other tabs' keys do nothing while basic
+	if alt(thisRef, 2) {
+		t.Fatal("Alt+2 taken while basic")
+	}
+	frame(t, application, window, "gui-basic.png")
+
+	thisRef.key(widget.KeyEvent{Key: platform.KeyA, Rune: 'a', Mods: platform.ModCtrl})
+	wait(t, application, func() bool {
+		return thisRef.state.Settings.Advanced && len(thisRef.modes) == 9 && thisRef.tabs.Visible() && thisRef.advanced.Checked && thisRef.taxRow.Visible()
+	})
+	if len(thisRef.tabs.Titles) != 9 || thisRef.tabs.Selected != 0 {
+		t.Fatalf("the tab bar: %v, %d", thisRef.tabs.Titles, thisRef.tabs.Selected)
+	}
+	alt(thisRef, 7)
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeProgrammer && thisRef.tabs.Selected == 6 })
+	frame(t, application, window, "gui-advanced.png")
+
+	// the box, as another renderer would: back to Simple, the bar hidden
+	thisRef.advanced.OnInput(false)
+	wait(t, application, func() bool {
+		return !thisRef.state.Settings.Advanced && thisRef.mode.ID == calcapi.ModeSimple && !thisRef.tabs.Visible() && len(thisRef.tabs.Titles) == 1
+	})
+	if thisRef.tabs.Selected != 0 || thisRef.advanced.Checked {
+		t.Fatalf("basic again: tab %d, checked %v", thisRef.tabs.Selected, thisRef.advanced.Checked)
+	}
 }
 
 // The connection's status shows on the display, in full as it grows and

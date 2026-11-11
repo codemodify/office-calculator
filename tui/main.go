@@ -7,7 +7,9 @@
 //
 // The tabs are the daemon's (calcapi.Mode): Alt+1 to Alt+9 show one,
 // Ctrl+Left and Ctrl+Right (or Ctrl+Page Up and Ctrl+Page Down) the one
-// before and after, a click on its title too. The keys are the tab's
+// before and after, a click on its title too. It starts basic, Simple
+// alone and no tab bar; Ctrl+A shows every tab (Advanced) or Simple's
+// alone again, in every renderer. The keys are the tab's
 // keypad's (calcapi.Keypad): the digits and operators as typed, Enter for
 // =, Backspace, Escape for AC, Delete for CE, Ctrl+R, Ctrl+P, Ctrl+Q,
 // Ctrl+L for the memory, and the tab's own; text pasted is typed in. A
@@ -23,6 +25,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -99,9 +102,10 @@ type view struct {
 
 	calls chan func(ctx context.Context) error
 
-	modes    []calcapi.Mode
-	mode     calcapi.Mode // the tab shown, its keypad
-	target   string       // the tab asked for last, which the next step steps from
+	all      []calcapi.Mode // the daemon's tabs
+	modes    []calcapi.Mode // those shown (State.Modes), in the tab bar
+	mode     calcapi.Mode   // the tab shown, its keypad
+	target   string         // the tab asked for last, which the next step steps from
 	disabled map[string]bool
 	state    calcapi.State
 	lines    []calcapi.Entry
@@ -109,6 +113,7 @@ type view struct {
 	keyKeys  []string // the display's and the tape's commands of the tab shown's keys, by name
 
 	tips     *widgets.Tooltips
+	hints    *widgets.KeyHints
 	tabs     *widgets.Tabs
 	choosing bool // the tabs are being set to the daemon's, not chosen
 	display  *display
@@ -128,6 +133,7 @@ func (thisRef *view) build() ui.Widget {
 	})
 	thisRef.display.SetPadding(ui.Symmetric(0, 1))
 	thisRef.tips = widgets.AddTooltips(thisRef.app)
+	thisRef.hints = widgets.NewKeyHints()
 
 	// the tabs are a bar: what a tab shows is below it, the same widgets
 	// for every tab
@@ -169,6 +175,10 @@ func (thisRef *view) build() ui.Widget {
 	thisRef.app.AddCommand(ui.Command{Name: "view.tape", Title: "Tape", Keys: []string{"ctrl+t"}, Run: func() {
 		thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = !settings.Tape })
 	}})
+	// every tab, or Simple's alone, in every renderer (Settings.Advanced)
+	thisRef.app.AddCommand(ui.Command{Name: "view.advanced", Title: "Advanced", Keys: []string{"ctrl+a"}, Run: func() {
+		thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = !settings.Advanced })
+	}})
 	thisRef.app.AddCommand(ui.Command{Name: "tape.clear", Title: "Clear tape", Keys: []string{"ctrl+k"}, Run: func() {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.ClearTape(ctx); return err })
 	}})
@@ -182,11 +192,9 @@ func (thisRef *view) build() ui.Widget {
 	// knows, which are the same
 	thisRef.setModes(engine.New().Modes())
 
-	hints := widgets.NewKeyHints()
-	hints.SetCommands("mode.next", "view.tape", "value.copy", "tape.clear", "settings.tax", "settings.grouping", "app.quit")
 	body := ui.Row(thisRef.frame, thisRef.side)
 	body.SetHeight(ui.Fill(1))
-	root := ui.Column(thisRef.tabs, body, hints)
+	root := ui.Column(thisRef.tabs, body, thisRef.hints)
 	thisRef.display.Focus()
 	return root
 }
@@ -202,9 +210,41 @@ func (thisRef *view) fetchModes() {
 	})
 }
 
-// setModes shows the tabs, each with its tip (what it is for, and its
-// key), and binds their keys.
+// setModes takes the daemon's tabs, and shows those shown.
 func (thisRef *view) setModes(modes []calcapi.Mode) {
+	thisRef.all, thisRef.modes = modes, nil
+	thisRef.showModes(thisRef.state.Modes)
+	shown := thisRef.state.Mode
+	if shown == "" && len(modes) > 0 {
+		shown = calcapi.ModeSimple // the daemon's first tab, until it tells
+	}
+	thisRef.mode = calcapi.Mode{} // the keypad made again: it may have changed
+	thisRef.showMode(shown)
+}
+
+// shownModes are the daemon's tabs that ids names (State.Modes), in their
+// order; the first alone, Simple, for none (a state not come yet).
+func shownModes(all []calcapi.Mode, ids []string) []calcapi.Mode {
+	if len(ids) == 0 {
+		return all[:min(len(all), 1)]
+	}
+	var shown []calcapi.Mode
+	for _, mode := range all {
+		if slices.Contains(ids, mode.ID) {
+			shown = append(shown, mode)
+		}
+	}
+	return shown
+}
+
+// showModes shows the tabs ids names, each with its tip (what it is for,
+// and its key), and binds their keys; the tab bar is hidden while there
+// is only one.
+func (thisRef *view) showModes(ids []string) {
+	modes := shownModes(thisRef.all, ids)
+	if thisRef.modes != nil && slices.EqualFunc(modes, thisRef.modes, func(a, b calcapi.Mode) bool { return a.ID == b.ID }) {
+		return
+	}
 	thisRef.modes = modes
 	thisRef.choosing = true
 	for thisRef.tabs.Len() > 0 {
@@ -216,8 +256,8 @@ func (thisRef *view) setModes(modes []calcapi.Mode) {
 	thisRef.tabKeys = nil
 	for index, mode := range modes {
 		title := mode.Title
-		if index < 9 {
-			title = strconv.Itoa(index+1) + " " + title
+		if at := slices.IndexFunc(thisRef.all, func(m calcapi.Mode) bool { return m.ID == mode.ID }); at < 9 {
+			title = strconv.Itoa(at+1) + " " + title // as its key, Alt+1…
 		}
 		thisRef.tabs.AddTab(title, nil)
 		thisRef.tabs.SetTabTip(index, tipOf(mode.Summary, mode.Keys[:min(len(mode.Keys), 1)]))
@@ -226,13 +266,17 @@ func (thisRef *view) setModes(modes []calcapi.Mode) {
 		thisRef.app.AddCommand(ui.Command{Name: name, Title: mode.Title, Keys: parsed(mode.Keys), Hidden: true, Run: func() { thisRef.setMode(id) }})
 		thisRef.tabKeys = append(thisRef.tabKeys, name)
 	}
-	thisRef.choosing = false
-	shown := thisRef.state.Mode
-	if shown == "" && len(modes) > 0 {
-		shown = calcapi.ModeOffice // the daemon's first tab, until it tells
+	if index := slices.IndexFunc(modes, func(m calcapi.Mode) bool { return m.ID == thisRef.mode.ID }); index >= 0 {
+		thisRef.tabs.Select(index)
 	}
-	thisRef.mode = calcapi.Mode{} // the keypad made again: it may have changed
-	thisRef.showMode(shown)
+	thisRef.choosing = false
+	thisRef.tabs.SetHidden(len(modes) < 2)
+	// the tabs' and Office's tax rate's keys, while they are shown
+	if len(modes) < 2 {
+		thisRef.hints.SetCommands("view.tape", "view.advanced", "value.copy", "tape.clear", "settings.grouping", "app.quit")
+	} else {
+		thisRef.hints.SetCommands("mode.next", "view.tape", "view.advanced", "value.copy", "tape.clear", "settings.tax", "settings.grouping", "app.quit")
+	}
 }
 
 // parsed are the bindings terminal-ui reads, of those given: it reads the
@@ -498,6 +542,7 @@ func (thisRef *view) show(state calcapi.State) {
 		thisRef.disabled[id] = true
 	}
 	thisRef.panel.set(state.Panel, thisRef.modeTitle(state.Mode))
+	thisRef.showModes(state.Modes)
 	thisRef.showMode(state.Mode)
 	if thisRef.tapeBox.Hidden() == state.Settings.Tape {
 		thisRef.tapeBox.SetHidden(!state.Settings.Tape)
@@ -517,9 +562,9 @@ func (thisRef *view) show(state calcapi.State) {
 	thisRef.tape.Invalidate()
 }
 
-// modeTitle is a tab's title, by its ID.
+// modeTitle is a tab's title, by its ID: a tab not shown now's too.
 func (thisRef *view) modeTitle(id string) string {
-	for _, mode := range thisRef.modes {
+	for _, mode := range thisRef.all {
 		if mode.ID == id {
 			return mode.Title
 		}

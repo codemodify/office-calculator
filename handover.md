@@ -165,6 +165,31 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
     4s", "lost the daemon, retrying in 1s". The page rebuilt with
     wui/web/build.sh (offline).
 
+- **Basic and Advanced (2026-11-11, the owner's request):** every run of
+  the daemon starts basic: Simple alone, no tab bar. `Settings.Advanced`
+  (calcapi 2.1.0) shows all nine tabs, in every UI at once, like
+  `Settings.Tape`; it is **never kept**: `engine.Save` writes it false and
+  `Restore` leaves the calculator's own (so an old calculator.json with
+  `"advanced": true` still starts basic), and a kept tab other than
+  Simple is not restored while basic (each tab's work is). The daemon
+  says which tabs show in `State.Modes` (IDs); `Modes()` still gives all
+  nine with their keypads, so a UI switches without asking. Going basic
+  from another tab shows Simple (a finished value carried, as SetMode
+  does); `SetMode` of a hidden tab is refused ("that tab shows in
+  advanced mode only", service's `errHidden`). The UIs: an "Advanced" box
+  beside "Show tape" (GUI, WUI) and a "^A Advanced" key hint (TUI);
+  `Ctrl+A` in the GUI and TUI, `Alt+A` in the browser (Ctrl+A is the
+  page's select all; the tape's Ctrl+T/Alt+T pattern). In a text field
+  Ctrl+A stays the field's (line start, select all). The tab bar is
+  hidden while one tab shows; only the shown tabs' Alt+digit keys work.
+  While basic, Office's tax rate is hidden too (GUI box, WUI field, TUI's
+  ^E and Ctrl+Right hints). Office is no longer the start tab: Simple is.
+  Tests: engine's TestStartsBasic, TestAdvancedAndBack,
+  TestAdvancedIsNotKept; service's TestBasicAndAdvanced; gui's and tui's
+  TestAdvancedToggle; e2e checks it across two renderers and a restart.
+  The engine's, gui's and tui's older tests start advanced
+  (`newAdvanced`, `start`); `startAs(t, false, …)` starts basic.
+
 ## checking for framework changes
 
 The owner asks "check for framework changes" from time to time. Do this:

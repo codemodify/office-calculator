@@ -315,7 +315,7 @@ func TestSaveRestore(t *testing.T) {
 }
 
 func TestKeypads(t *testing.T) {
-	c := New()
+	c := newAdvanced()
 	modes := c.Modes()
 	if len(modes) != 9 || modes[0].ID != calcapi.ModeSimple || modes[1].Keys[0] != "Alt+2" {
 		t.Fatalf("modes: %+v", modes)
@@ -331,7 +331,7 @@ func TestKeypads(t *testing.T) {
 					t.Errorf("%s: %s twice", mode.ID, key.ID)
 				}
 				seen[key.ID] = true
-				c := New()
+				c := newAdvanced()
 				c.SetMode(mode.ID)
 				for _, press := range []string{"1", key.ID, "2", key.ID, calcapi.KeyEquals} {
 					c.Press(press) // every key does something, or nothing, without panicking

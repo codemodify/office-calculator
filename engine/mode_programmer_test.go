@@ -12,7 +12,7 @@ import (
 // programmer is a calculator showing Programmer, in its defaults: DEC,
 // QWORD, signed.
 func programmer() *Calculator {
-	c := New()
+	c := newAdvanced()
 	c.SetMode(calcapi.ModeProgrammer)
 	return c
 }
@@ -538,7 +538,7 @@ func TestProgrammerValueAndTake(t *testing.T) {
 		t.Errorf("MC: %q", state.Memory)
 	}
 	// carried from another tab
-	c = New()
+	c = newAdvanced()
 	c.SetMode(calcapi.ModeSimple)
 	c.Type("10/4=")
 	c.Recall(0)
@@ -589,7 +589,7 @@ func TestProgrammerSaveRestore(t *testing.T) {
 	if err := json.Unmarshal(saved.Tabs[calcapi.ModeProgrammer], &kept); err != nil || kept != (programmerSaved{Base: 16, Width: 16, Signed: false}) {
 		t.Fatalf("saved: %s %v", saved.Tabs[calcapi.ModeProgrammer], err)
 	}
-	restored := New()
+	restored := newAdvanced()
 	restored.Restore(saved)
 	restored.SetMode(calcapi.ModeProgrammer)
 	state := restored.State()

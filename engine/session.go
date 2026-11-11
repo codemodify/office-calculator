@@ -12,8 +12,9 @@ const maxTape = 500
 // Calculator is the calculator a person works with: its tabs (Simple,
 // Office, TAX, Currency, Science, Math, Programmer, Financial, Date &
 // units), the one shown, and what they share (the memory, the tape, the
-// grand total, the settings). It is not safe for use from several
-// goroutines: the daemon serialises.
+// grand total, the settings). It starts basic, Simple its only tab shown,
+// until Settings.Advanced shows them all. It is not safe for use from
+// several goroutines: the daemon serialises.
 type Calculator struct {
 	core    *Core
 	tabs    []Tab
@@ -30,9 +31,10 @@ var tabMakers = []func(*Core) Tab{
 	newSimple, newOffice, newTax, newCurrency, newScience, newMath, newProgrammer, newFinancial, newDates,
 }
 
-// New is a calculator with nothing typed, showing Office.
+// New is a calculator with nothing typed, basic: showing Simple, its only
+// tab shown.
 func New() *Calculator {
-	c := &Calculator{core: newCore(), byID: map[string]Tab{}, current: calcapi.ModeOffice}
+	c := &Calculator{core: newCore(), byID: map[string]Tab{}, current: calcapi.ModeSimple}
 	for _, make := range tabMakers {
 		tab := make(c.core)
 		c.tabs = append(c.tabs, tab)
@@ -62,14 +64,33 @@ func (thisRef *Calculator) Modes() []calcapi.Mode {
 // Mode is the tab shown.
 func (thisRef *Calculator) Mode() string { return thisRef.current }
 
+// Shown are the IDs of the tabs shown, in their order: Simple alone until
+// Settings.Advanced shows every tab.
+func (thisRef *Calculator) Shown() []string {
+	if !thisRef.core.settings.Advanced {
+		return []string{calcapi.ModeSimple}
+	}
+	ids := make([]string, 0, len(thisRef.tabs))
+	for _, tab := range thisRef.tabs {
+		ids = append(ids, tab.Info().ID)
+	}
+	return ids
+}
+
+// shown says whether the tab id is shown now.
+func (thisRef *Calculator) shown(id string) bool {
+	_, ok := thisRef.byID[id]
+	return ok && (thisRef.core.settings.Advanced || id == calcapi.ModeSimple)
+}
+
 // SetMode shows another tab; a finished value (a result, a total) goes
 // with it, what is being typed stays in its tab for when it is shown
-// again. False for a tab that is not.
+// again. False for a tab that is not, or is not shown now (Shown).
 func (thisRef *Calculator) SetMode(id string) bool {
-	next, ok := thisRef.byID[id]
-	if !ok {
+	if !thisRef.shown(id) {
 		return false
 	}
+	next := thisRef.byID[id]
 	if id == thisRef.current {
 		return true
 	}
@@ -175,8 +196,14 @@ func (thisRef *Calculator) ClearTape() {
 	thisRef.core.tape, thisRef.core.grandTotal = nil, Int(0)
 }
 
-// SetSettings changes the settings.
-func (thisRef *Calculator) SetSettings(settings calcapi.Settings) { thisRef.core.setSettings(settings) }
+// SetSettings changes the settings. Advanced turned off shows Simple, as
+// SetMode would (each tab's work kept for when it is shown again).
+func (thisRef *Calculator) SetSettings(settings calcapi.Settings) {
+	thisRef.core.setSettings(settings)
+	if !thisRef.shown(thisRef.current) {
+		thisRef.SetMode(calcapi.ModeSimple)
+	}
+}
 
 // Settings are the settings in force.
 func (thisRef *Calculator) Settings() calcapi.Settings { return thisRef.core.settings }
@@ -187,6 +214,7 @@ func (thisRef *Calculator) State() calcapi.State {
 	core := thisRef.core
 	state := calcapi.State{
 		Mode:       thisRef.current,
+		Modes:      thisRef.Shown(),
 		Display:    "0",
 		Indicators: core.indicators(),
 		GrandTotal: core.Format(core.grandTotal),

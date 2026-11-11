@@ -465,7 +465,7 @@ func TestCurrencySaveRestore(t *testing.T) {
 }
 
 func TestCurrencyCalculator(t *testing.T) {
-	c := New()
+	c := newAdvanced()
 	if !c.SetMode(calcapi.ModeCurrency) {
 		t.Fatal("no Currency")
 	}

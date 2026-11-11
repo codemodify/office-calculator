@@ -16,8 +16,9 @@ import (
 const savedVersion = 2
 
 // Saved is what the calculator keeps between runs: the tab shown, the
-// memory, the tape, the grand total, the settings, and each tab's work;
-// its numbers exact ("r:1/3", "f:1.4142…").
+// memory, the tape, the grand total, the settings but Advanced (each run
+// starts basic), and each tab's work; its numbers exact ("r:1/3",
+// "f:1.4142…").
 type Saved struct {
 	Version    int                        `json:"version,omitempty"`
 	Mode       string                     `json:"mode,omitempty"`
@@ -43,6 +44,7 @@ type SavedLine struct {
 func (thisRef *Calculator) Save() Saved {
 	core := thisRef.core
 	saved := Saved{Version: savedVersion, Mode: thisRef.current, GrandTotal: Encode(core.grandTotal), Settings: core.settings, Tabs: map[string]json.RawMessage{}}
+	saved.Settings.Advanced = false // lasts for the run only
 	if core.memory != nil {
 		saved.Memory = Encode(*core.memory)
 	}
@@ -61,13 +63,17 @@ func (thisRef *Calculator) Save() Saved {
 }
 
 // Restore takes back what was kept; what cannot be read is left out.
+// Advanced stays as it is, whatever was kept (a file written before it was
+// left out): a run starts basic.
 func (thisRef *Calculator) Restore(saved Saved) {
 	core := thisRef.core
+	advanced := core.settings.Advanced
 	if saved.Settings.TaxRate == "" {
 		core.settings = DefaultSettings() // nothing was kept
 	} else {
 		core.setSettings(saved.Settings)
 	}
+	core.settings.Advanced = advanced
 	if memory, ok := Decode(saved.Memory); ok {
 		core.memory = &memory
 	}
@@ -91,7 +97,7 @@ func (thisRef *Calculator) Restore(saved Saved) {
 	for _, tab := range thisRef.tabs {
 		tab.Restore(saved.Tabs[tab.Info().ID])
 	}
-	if _, ok := thisRef.byID[saved.Mode]; ok {
+	if thisRef.shown(saved.Mode) {
 		thisRef.current = saved.Mode
 	}
 }

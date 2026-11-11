@@ -24,7 +24,8 @@ type view struct {
 	calculator calcapi.Calculator
 	calls      chan func(ctx context.Context) error
 
-	modes    []calcapi.Mode // the daemon's tabs, asked for at each connection
+	all      []calcapi.Mode // the daemon's tabs, asked for at each connection
+	modes    []calcapi.Mode // those shown (State.Modes), in the tab bar
 	mode     calcapi.Mode   // the tab the keypad is built for
 	built    string         // the tab and whether it had keys and a panel, as body holds them
 	keys     map[string]*widgets.Button
@@ -39,8 +40,10 @@ type view struct {
 	tape     *widgets.ListView
 	tapeSide widget.Component
 	showTape *widgets.Checkbox
+	advanced *widgets.Checkbox
 	grouping *widgets.Checkbox
 	taxRate  *widgets.TextField
+	taxRow   widget.Component // Office's tax rate, while Office is shown
 	lines    []calcapi.Entry
 	notice   string // the last state's notice, shown
 	state    calcapi.State
@@ -182,7 +185,14 @@ func (thisRef *view) build() widget.Component {
 	// the tape shows when asked for, in every renderer (Settings.Tape; Ctrl+T)
 	thisRef.showTape = widgets.NewCheckbox("Show tape", false, nil)
 	thisRef.showTape.OnInput = func(on bool) { thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = on }) }
-	settings := widgets.NewRow(thisRef.showTape, thisRef.grouping, widgets.NewStretch(), widgets.NewLabel("Office tax %"), taxBox)
+	// every tab, or Simple's alone (Settings.Advanced; Ctrl+A), in every
+	// renderer, until the daemon stops
+	thisRef.advanced = widgets.NewCheckbox("Advanced", false, nil)
+	thisRef.advanced.OnInput = func(on bool) { thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = on }) }
+	taxRow := widgets.NewRow(widgets.NewLabel("Office tax %"), taxBox)
+	taxRow.WithAlign(layout.AlignCenter)
+	thisRef.taxRow = taxRow
+	settings := widgets.NewRow(thisRef.showTape, thisRef.advanced, thisRef.grouping, widgets.NewStretch(), taxRow)
 	settings.WithAlign(layout.AlignCenter)
 
 	thisRef.settings = settings
@@ -200,8 +210,36 @@ func (thisRef *view) build() widget.Component {
 	return content
 }
 
-// setModes shows the daemon's tabs, and the tab shown's keypad.
+// setModes takes the daemon's tabs, and shows those shown and the tab
+// shown's keypad.
 func (thisRef *view) setModes(modes []calcapi.Mode) {
+	thisRef.all, thisRef.modes = modes, nil
+	thisRef.mode, thisRef.built = calcapi.Mode{}, "" // built again
+	thisRef.show(thisRef.state)
+}
+
+// shownModes are the daemon's tabs that ids names (State.Modes), in their
+// order; the first alone, Simple, for none (a state not come yet).
+func shownModes(all []calcapi.Mode, ids []string) []calcapi.Mode {
+	if len(ids) == 0 {
+		return all[:min(len(all), 1)]
+	}
+	var shown []calcapi.Mode
+	for _, mode := range all {
+		if slices.Contains(ids, mode.ID) {
+			shown = append(shown, mode)
+		}
+	}
+	return shown
+}
+
+// showModes puts the tabs shown in the tab bar, which is hidden while
+// there is only one.
+func (thisRef *view) showModes(ids []string) {
+	modes := shownModes(thisRef.all, ids)
+	if thisRef.modes != nil && slices.EqualFunc(modes, thisRef.modes, func(a, b calcapi.Mode) bool { return a.ID == b.ID }) {
+		return
+	}
 	thisRef.modes = modes
 	thisRef.tabs.Titles = nil
 	for _, mode := range modes {
@@ -214,10 +252,9 @@ func (thisRef *view) setModes(modes []calcapi.Mode) {
 		}
 		thisRef.tabs.SetTabTip(index, tip)
 	}
-	thisRef.selectTab(thisRef.modeIndex(thisRef.state.Mode))
+	thisRef.tabs.Selected = max(thisRef.modeIndex(thisRef.state.Mode), 0)
+	thisRef.tabs.SetVisible(len(modes) > 1)
 	thisRef.tabs.RequestLayout()
-	thisRef.mode, thisRef.built = calcapi.Mode{}, "" // built again
-	thisRef.show(thisRef.state)
 }
 
 // buildKeypad builds the grid of the tab's keys.
@@ -306,7 +343,8 @@ func (thisRef *view) show(state calcapi.State) {
 		widgets.ShowToast(thisRef.screen, state.Notice, widgets.ToastInfo, 4*time.Second)
 	}
 
-	// the tab: its keypad, its panel
+	// the tabs shown; the tab: its keypad, its panel
+	thisRef.showModes(state.Modes)
 	if index := thisRef.modeIndex(state.Mode); index >= 0 {
 		thisRef.selectTab(index)
 		if thisRef.mode.ID != state.Mode {
@@ -317,6 +355,11 @@ func (thisRef *view) show(state calcapi.State) {
 	thisRef.panel.set(state.Mode, state.Panel)
 	keys, panel, tape := len(thisRef.mode.Keypad.Rows) > 0, state.Panel != nil, state.Settings.Tape
 	thisRef.showTape.SetChecked(tape)
+	thisRef.advanced.SetChecked(state.Settings.Advanced)
+	if thisRef.taxRow.Visible() != state.Settings.Advanced {
+		thisRef.taxRow.SetVisible(state.Settings.Advanced)
+		thisRef.body.RequestLayout()
+	}
 	if built := state.Mode + "/" + strconv.FormatBool(keys) + strconv.FormatBool(panel) + strconv.FormatBool(tape); built != thisRef.built {
 		thisRef.built = built
 		thisRef.arrange(keys, panel, tape)
@@ -365,8 +408,9 @@ func (thisRef *view) entryTag(line calcapi.Entry) string {
 	if line.Mode == "" || line.Mode == thisRef.state.Mode {
 		return ""
 	}
-	if index := thisRef.modeIndex(line.Mode); index >= 0 {
-		return thisRef.modes[index].Title
+	// a line of a tab not shown now too
+	if index := slices.IndexFunc(thisRef.all, func(mode calcapi.Mode) bool { return mode.ID == line.Mode }); index >= 0 {
+		return thisRef.all[index].Title
 	}
 	return line.Mode
 }
@@ -374,7 +418,7 @@ func (thisRef *view) entryTag(line calcapi.Entry) string {
 // key is a key pressed that nothing in the window took: a tab's keys
 // (Alt with a digit, Ctrl+Alt with one) show it, Ctrl+Tab and
 // Ctrl+Shift+Tab the next and the previous; Ctrl+T shows or hides the
-// tape, Ctrl+C copies the value, Ctrl+V types the clipboard's text; the
+// tape, Ctrl+A every tab (Advanced), Ctrl+C copies the value, Ctrl+V types the clipboard's text; the
 // rest are the tab's keypad's, as calcapi.Key.Keys writes them.
 func (thisRef *view) key(e widget.KeyEvent) bool {
 	for _, mode := range thisRef.modes {
@@ -390,6 +434,8 @@ func (thisRef *view) key(e widget.KeyEvent) bool {
 		thisRef.step(-1)
 	case e.Matches("ctrl+t"):
 		thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = !settings.Tape })
+	case e.Matches("ctrl+a"):
+		thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = !settings.Advanced })
 	case e.Matches("ctrl+c"):
 		platform.ClipboardSet(strings.ReplaceAll(thisRef.state.Display, "−", "-"))
 		widgets.ShowToast(thisRef.screen, "Copied "+thisRef.state.Display, widgets.ToastInfo, 2*time.Second)

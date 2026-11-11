@@ -7,6 +7,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -90,16 +91,25 @@ func (thisRef *Service) Modes(context.Context) ([]calcapi.Mode, error) {
 	return thisRef.calculator.Modes(), nil
 }
 
-// errNoMode is SetMode's error for a tab that is not.
-var errNoMode = errors.New("no such tab")
+// errNoMode is SetMode's error for a tab that is not; errHidden for one
+// not shown now, the calculator basic (Settings.Advanced off).
+var (
+	errNoMode = errors.New("no such tab")
+	errHidden = errors.New("that tab shows in advanced mode only")
+)
 
 func (thisRef *Service) SetMode(_ context.Context, mode string) (calcapi.State, error) {
-	known := true
-	state := thisRef.change(func(c *engine.Calculator) { known = c.SetMode(mode) })
-	if !known {
-		return state, errNoMode
-	}
-	return state, nil
+	err := error(nil)
+	state := thisRef.change(func(c *engine.Calculator) {
+		if c.SetMode(mode) {
+			return
+		}
+		err = errNoMode
+		if slices.ContainsFunc(c.Modes(), func(m calcapi.Mode) bool { return m.ID == mode }) {
+			err = errHidden
+		}
+	})
+	return state, err
 }
 
 func (thisRef *Service) SetField(_ context.Context, field calcapi.FieldValue) (calcapi.State, error) {

@@ -110,10 +110,12 @@ export interface Settings {
 	degrees: boolean;
 	taxRate: string;
 	tape?: boolean;
+	advanced?: boolean;
 }
 
 export interface State {
 	mode: string;
+	modes: string[] | null;
 	expression: string;
 	display: string;
 	error?: string;
@@ -142,7 +144,7 @@ export interface Table {
 }
 
 export const CalculatorAPI = "github.com/codemodify/office-calculator/calcapi.Calculator";
-export const CalculatorVersion = "2.0.0";
+export const CalculatorVersion = "2.1.0";
 
 export interface Calculator {
 	Act(input: ActionInput, options?: CallOptions): Promise<State>;

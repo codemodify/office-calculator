@@ -12,7 +12,9 @@ import { isField, PanelView } from "./panel.ts";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let calculator: Calculator | undefined;
-let modes: Mode[] = [];
+let allModes: Mode[] = []; // the daemon's tabs
+let modes: Mode[] = []; // those shown (State.modes), in the tab bar
+let shownIDs = ""; // their IDs, as the tab bar was built for them
 let mode: Mode | undefined; // the tab shown, whose keypad is drawn
 let state: State | undefined;
 // how the connection stands, "" once connected, and whether that is a
@@ -45,6 +47,18 @@ const panel = new PanelView($("panel"), {
 });
 
 // --- the tabs -----------------------------------------------------------------
+
+// showModes shows the tabs ids names (State.modes), in their order; the
+// first alone, Simple, for none. The bar is hidden while there is one.
+function showModes(ids: string[] | null | undefined): void {
+	const shown = ids?.length ? allModes.filter((m) => ids.includes(m.id)) : allModes.slice(0, 1);
+	const key = shown.map((m) => m.id).join(" ");
+	if (key === shownIDs) return;
+	shownIDs = key;
+	modes = shown;
+	buildTabs();
+	$("tabs").hidden = modes.length < 2;
+}
 
 function buildTabs(): void {
 	const bar = $("tabs");
@@ -174,6 +188,13 @@ document.addEventListener("keydown", (event) => {
 		setting((s) => (s.tape = !s.tape));
 		return;
 	}
+	// Alt+A shows every tab, or Simple's alone (Ctrl+A in the other UIs is
+	// the page's select all)
+	if (event.altKey && !event.ctrlKey && event.code === "KeyA") {
+		event.preventDefault();
+		setting((s) => (s.advanced = !s.advanced));
+		return;
+	}
 	// typing in a field goes to the field (Escape there leaves it: panel.ts)
 	if (isField(event.target) || event.altKey) return;
 	// Enter and Space press a focused button of the panel or another tab;
@@ -225,6 +246,7 @@ function setting(change: (settings: Settings) => void): void {
 }
 
 $<HTMLInputElement>("show-tape").addEventListener("change", (event) => setting((s) => (s.tape = (event.target as HTMLInputElement).checked)));
+$<HTMLInputElement>("advanced").addEventListener("change", (event) => setting((s) => (s.advanced = (event.target as HTMLInputElement).checked)));
 $<HTMLInputElement>("grouping").addEventListener("change", (event) => setting((s) => (s.grouping = (event.target as HTMLInputElement).checked)));
 const tax = $<HTMLInputElement>("tax");
 tax.addEventListener("change", () => setting((s) => (s.taxRate = tax.value.trim().replace(/%$/, ""))));
@@ -239,8 +261,9 @@ function render(next: State): void {
 	// the answer to State may come after a newer state's event
 	if (state && next.revision < state.revision) return;
 	state = next;
+	showModes(next.modes);
 	if (next.mode !== mode?.id) {
-		mode = modes.find((m) => m.id === next.mode);
+		mode = allModes.find((m) => m.id === next.mode);
 		buildKeypad(mode?.keypad);
 	}
 	renderTabs(next.mode);
@@ -291,6 +314,8 @@ function render(next: State): void {
 
 	$<HTMLInputElement>("grouping").checked = next.settings.grouping;
 	$<HTMLInputElement>("show-tape").checked = !!next.settings.tape;
+	$<HTMLInputElement>("advanced").checked = !!next.settings.advanced;
+	$("tax-rate").hidden = !next.settings.advanced; // Office's, while it is shown
 	document.querySelector("main")?.classList.toggle("no-tape", !next.settings.tape);
 	if (document.activeElement !== tax) tax.value = next.settings.taxRate;
 	$("grand-total").textContent = next.grandTotal;
@@ -306,7 +331,7 @@ function renderTape(lines: Entry[], current: string): void {
 		list.replaceChildren(empty);
 		return;
 	}
-	const titles = new Map(modes.map((m) => [m.id, m.title]));
+	const titles = new Map(allModes.map((m) => [m.id, m.title])); // a tab not shown now's too
 	list.replaceChildren(
 		...lines.map((line, index) => {
 			const item = document.createElement("li");
@@ -404,12 +429,12 @@ function start(): void {
 		// again while a call fails
 		onReload: async () => {
 			if (!calculator) return;
-			modes = (await calculator.Modes()) ?? [];
+			allModes = (await calculator.Modes()) ?? [];
 			mode = undefined;
-			buildTabs();
+			shownIDs = ""; // the tab bar built again
 			render(await calculator.State());
 		},
-		events: calculatorEvents({ [StateEvent]: (next) => modes.length && render(next) }),
+		events: calculatorEvents({ [StateEvent]: (next) => allModes.length && render(next) }),
 	}).catch((error) => toast(String(error))); // refused
 }
 

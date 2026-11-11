@@ -11,7 +11,8 @@ import (
 // office is a calculator showing Office, its decimals fixed at 2 as an
 // office sets them.
 func office() *Calculator {
-	c := New()
+	c := newAdvanced()
+	c.SetMode(calcapi.ModeOffice)
 	settings := c.Settings()
 	settings.Places = 2
 	c.SetSettings(settings)
@@ -166,7 +167,7 @@ func TestRounding(t *testing.T) {
 }
 
 func TestMath(t *testing.T) {
-	c := New()
+	c := newAdvanced()
 	c.SetMode(calcapi.ModeMath)
 	state := press(c, "1", "/", "3", "+", "1", "/", "6")
 	if state.Display != "0.5" || state.Readouts[0].Label != "Decimal" {
@@ -205,7 +206,7 @@ func TestMath(t *testing.T) {
 }
 
 func TestMathSolver(t *testing.T) {
-	c := New()
+	c := newAdvanced()
 	c.SetMode(calcapi.ModeMath)
 	rows := func() map[string]string {
 		found := map[string]string{}
@@ -251,8 +252,8 @@ func TestMathSolver(t *testing.T) {
 }
 
 func TestTabsShareAndCarry(t *testing.T) {
-	c := New()
-	if c.Mode() != calcapi.ModeOffice {
+	c := newAdvanced()
+	if c.Mode() != calcapi.ModeSimple {
 		t.Fatalf("starts in %s", c.Mode())
 	}
 	c.SetMode(calcapi.ModeSimple)
@@ -296,7 +297,7 @@ func TestSavedVersions(t *testing.T) {
 	data, _ := json.Marshal(c.Save())
 	var saved Saved
 	json.Unmarshal(data, &saved)
-	restored := New()
+	restored := newAdvanced()
 	restored.Restore(saved)
 	if restored.Mode() != calcapi.ModeMath || len(restored.State().Tape) != 2 {
 		t.Fatalf("restored: %s %+v", restored.Mode(), restored.State().Tape)
@@ -308,10 +309,10 @@ func TestSavedVersions(t *testing.T) {
 	// the first version's file: a tape of expressions
 	var first Saved
 	json.Unmarshal([]byte(`{"memory":"r:1/3","grandTotal":"r:7","tape":[{"expression":"3 + 4","value":"r:7","at":"2026-11-03T05:00:00Z"}],"settings":{"places":-1,"grouping":true,"degrees":false,"taxRate":"19"}}`), &first)
-	old := New()
+	old := newAdvanced()
 	old.Restore(first)
 	state := old.State()
-	if state.Mode != calcapi.ModeOffice || state.Memory != "0.333333333333" || state.GrandTotal != "7" || state.Tape[0].Mode != calcapi.ModeSimple || state.Settings.TaxRate != "19" || state.Settings.Rounding != calcapi.RoundHalfUp {
+	if state.Mode != calcapi.ModeSimple || state.Memory != "0.333333333333" || state.GrandTotal != "7" || state.Tape[0].Mode != calcapi.ModeSimple || state.Settings.TaxRate != "19" || state.Settings.Rounding != calcapi.RoundHalfUp {
 		t.Fatalf("the first version's file: %+v", state)
 	}
 }

@@ -169,6 +169,24 @@ func TestTwoRenderersOneCalculator(t *testing.T) {
 		t.Fatalf("Evaluate: %+v %v", result, err)
 	}
 
+	// basic, as every run starts: Simple alone; Advanced set in one shows
+	// every tab in the other
+	if state, _ := terminal.calculator.State(ctx); state.Settings.Advanced || len(state.Modes) != 1 {
+		t.Fatalf("a daemon starts advanced: %v %+v", state.Modes, state.Settings)
+	}
+	if _, err := terminal.calculator.SetMode(ctx, calcapi.ModeOffice); err == nil {
+		t.Fatal("Office shown while basic")
+	}
+	state, err := web.calculator.State(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Settings.Advanced = true
+	if _, err := web.calculator.SetSettings(ctx, state.Settings); err != nil {
+		t.Fatal(err)
+	}
+	terminal.wait(t, "the terminal sees every tab", func(s calcapi.State) bool { return s.Settings.Advanced && len(s.Modes) == 9 })
+
 	// the Office tab, an adding machine: a column typed in one shows in the other
 	if _, err := terminal.calculator.SetMode(ctx, calcapi.ModeOffice); err != nil {
 		t.Fatal(err)
@@ -190,7 +208,8 @@ func TestTwoRenderersOneCalculator(t *testing.T) {
 		t.Fatalf("Modes: %d %v", len(modes), err)
 	}
 
-	// what is kept, kept across a restart; the renderers connect again by themselves
+	// what is kept, kept across a restart, but Advanced: it starts basic, on
+	// Simple; the renderers connect again by themselves
 	stop()
 	terminal.wait(t, "the terminal's connection ends", func(calcapi.State) bool {
 		_, err := terminal.calculator.State(ctx)
@@ -201,7 +220,8 @@ func TestTwoRenderersOneCalculator(t *testing.T) {
 	for {
 		state, err := web.calculator.State(ctx) // through the new daemon, once the web connected again
 		if err == nil {
-			if len(state.Tape) != 5 || state.Memory != "0.3" || state.GrandTotal != "8,780.3" || state.Mode != calcapi.ModeOffice {
+			if len(state.Tape) != 5 || state.Memory != "0.3" || state.GrandTotal != "8,780.3" || state.Mode != calcapi.ModeSimple ||
+				state.Settings.Advanced || len(state.Modes) != 1 {
 				t.Fatalf("after the restart: %+v", state)
 			}
 			break

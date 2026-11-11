@@ -81,12 +81,13 @@ func TestDatesInfo(t *testing.T) {
 }
 
 func TestDatesParse(t *testing.T) {
-	for _, text := range []string{"2024-02-29", "2026-1-5", " 2026-11-03 "} {
+	// time.Parse("2006-1-2") reads them (R17)
+	for _, text := range []string{"2024-02-29", "2026-1-5", " 2026-11-03 ", "9999-12-31", "0001-01-01", "2026-01-5"} {
 		if _, ok := DatesParse(text); !ok {
 			t.Errorf("%q: not read", text)
 		}
 	}
-	for _, text := range []string{"", "2023-02-29", "2026-13-01", "2026-00-10", "26-01-01", "2026/01/01", "2026-01-+1", "0000-01-01", "x"} {
+	for _, text := range []string{"", "2023-02-29", "2026-13-01", "2026-00-10", "26-01-01", "2026/01/01", "2026-01-+1", "0000-01-01", "x", "2026-001-05", "2026-1-0005", "20260-01-01", "2026-1-5x", "2026-02-30"} {
 		if _, ok := DatesParse(text); ok {
 			t.Errorf("%q: read", text)
 		}

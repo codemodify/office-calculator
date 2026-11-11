@@ -244,30 +244,13 @@ func (thisRef *Dates) date(id, label string) (time.Time, calcapi.Field, bool) {
 }
 
 // DatesParse reads a civil date, YYYY-MM-DD (the month and day may have
-// one digit), as UTC midnight.
+// one digit), as UTC midnight, of years 1 to 9999.
 func DatesParse(text string) (time.Time, bool) {
-	parts := strings.Split(strings.TrimSpace(text), "-")
-	if len(parts) != 3 || len(parts[0]) != 4 {
+	day, err := time.Parse("2006-1-2", strings.TrimSpace(text))
+	if err != nil || !datesInRange(day) {
 		return time.Time{}, false
 	}
-	var numbers [3]int
-	for index, part := range parts {
-		n, err := strconv.Atoi(part)
-		if err != nil || part == "" || part[0] == '+' || len(part) > 4 {
-			return time.Time{}, false
-		}
-		numbers[index] = n
-	}
-	year, month, day := numbers[0], numbers[1], numbers[2]
-	if year < 1 || month < 1 || month > 12 || day < 1 || day > datesMonthDays(year, time.Month(month)) {
-		return time.Time{}, false
-	}
-	return time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC), true
-}
-
-// datesMonthDays is the number of days of a month.
-func datesMonthDays(year int, month time.Month) int {
-	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	return day, true
 }
 
 // datesDays is the number of days from one date to another, negative

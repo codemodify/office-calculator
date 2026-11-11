@@ -217,10 +217,23 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   only difference over 7.3 million strings), R33 (nothing here), R34
   (1226ba8: the one workaround left, e2e's per-test folders and dialling
   until the daemon listens, tagged `R27`). Ledger 811a15e. Open rows that
-  name office-calculator: R27 (the framework's test harness and sample)
-  and R14 (decided: build.sh stays). Checked: race tests (e2e 10 runs),
+  name office-calculator: R14 (decided: build.sh stays); R27 was adopted
+  since (below). Checked: race tests (e2e 10 runs),
   vet on linux, windows, darwin and freebsd, the page rebuilt offline,
   footprint --check in goframework.io.
+
+- **R27 adopted (498bb5f, 2026-11-11):** e2e runs on goframework's
+  test harness, app-plugin's `apptest` (f07b956): `NewPlaces` gives the
+  test its own HOME, XDG_* and a short runtime folder (no bus, no
+  display), `Build` builds the daemon, `Start` starts it and returns once
+  it says READY=1 on its notification socket (app-as-service does when
+  Start returned; on systems other than Linux it dials the listeners
+  instead), and stops it at the test's end. The listeners go in
+  `OFFICE_CALCULATORD_LISTEN` (comma-separated), not a config file. The
+  folders by hand and the dialling until it listens are gone; no `R27`
+  left in the tree. Checked: e2e under -race 5 runs, every race test, vet
+  on linux, windows, darwin and freebsd. The new apps' template is
+  goframework's app-samples/three-uis (cc3d8d2), built on the same.
 
 ## checking for framework changes
 

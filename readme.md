@@ -162,7 +162,8 @@ text, variables and line references; Financial has no keypad of its own
   goframework's networking-http-client, which asks again with the last
   answer's date so an unchanged file is not downloaded twice.
 - [`calcapi/`](calcapi): the contract between the daemon and its UIs: the
-  `Calculator` API, its `calculator.state` event and the keypad. The Go
+  `Calculator` API, its `calculator.state` state (app-spec's states: the
+  newest at each connection, then each newer one) and the keypad. The Go
   stub and the web UI's TypeScript stub are generated from it:
   `go generate ./calcapi`.
 - [`daemon/`](daemon): `office-calculatord`, on app-as-service-w-plugins'

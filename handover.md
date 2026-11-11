@@ -73,7 +73,7 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
 - **Scratch runs:** use temporary XDG folders and other ports (e.g.
   50410/50411), as e2e/ does.
 
-## where it stands (2026-11-10)
+## where it stands (2026-11-11)
 
 - All nine tabs work in all three UIs. All tests pass under `-race`, and
   vet is clean on four systems.
@@ -86,11 +86,19 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   fractions stay exact.
 - **Open gaps:** #17–#36 were filed 2026-11-09 against workspace f2e08a1;
   goframework built them in round 2, and R39 (below) adopts them.
-- **State revisions:** calcapi.State.Revision exists because the answer to
-  State could arrive after a newer event and overwrite it. Each UI drops
-  states older than the one it shows: internal/link's `latest` in Go, and
-  `render` in wui/web/src/main.ts. If goframework adds a "newest state"
-  event (#26), take it and drop Revision.
+- **The state (R13, 2026-11-11):** the daemon keeps `calculator.state`
+  as app-spec's newest-state channel: the service calls
+  `clients.SetState` in `change`, **under its lock** (the `publish`
+  callback must not wait), and `Publish()` once as the daemon starts
+  (states are not kept across a restart). The Go renderers take
+  `client.OnState` (internal/link), the page `states:` (stub `-states`,
+  `CalculatorStates`, calcapi 2.2.0). Each renderer gets the newest state
+  at each connection, then each newer one, never an older one, so
+  `State.Revision`, link's `latest`, the page's check in render and the
+  Reload of State are gone. The page's `onReload` still reads the tabs
+  (Modes) at each connection; a state that comes before them is held in
+  `newest` and shown once they are here. Test: service's
+  TestStatesFollowTheChanges.
 - **WUI security:** the web UI's server answers only to its own host
   names (421 Misdirected Request otherwise) and passes on only its own
   page's WebSocket (403 otherwise). The tests are wui/internal/server's
@@ -203,13 +211,16 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   before (app-spec 5947295). Checked against the workspace: build, the
   race tests but e2e (which starts the daemon, not run on the host), vet
   on four systems, all pass.
-- **R13, to adopt (app-requests.md, "Apps to adopt"):** the newest-state
-  channel is built (app-spec 491a057, app-plugin 154efcc,
-  app-client-typescript fed14c0): `clients.SetState(calcapi.StateEvent, state)` in the
-  service's `change`, under its lock; the renderers' `client.OnState`, the
-  page's `states:`; then `calcapi.State.Revision`, internal/link's
-  `latest`, the page's check in render and the renderers' Reload of State
-  can go (app.md, R13's "what it replaces").
+- **Adopted 2026-11-11:** R13 (adb7ded, above), R17 (73fa90d:
+  `DatesParse` is `time.Parse("2006-1-2", …)` within years 1 to 9999; a
+  month or day of three or four digits, 2026-001-05, is now refused, the
+  only difference over 7.3 million strings), R33 (nothing here), R34
+  (1226ba8: the one workaround left, e2e's per-test folders and dialling
+  until the daemon listens, tagged `R27`). Ledger 811a15e. Open rows that
+  name office-calculator: R27 (the framework's test harness and sample)
+  and R14 (decided: build.sh stays). Checked: race tests (e2e 10 runs),
+  vet on linux, windows, darwin and freebsd, the page rebuilt offline,
+  footprint --check in goframework.io.
 
 ## checking for framework changes
 

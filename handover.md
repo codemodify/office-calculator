@@ -190,6 +190,27 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   The engine's, gui's and tui's older tests start advanced
   (`newAdvanced`, `start`); `startAs(t, false, …)` starts basic.
 
+## framework changes that concern the app (2026-11-11)
+
+- **R67, a behaviour change, nothing to adopt:** clienthost's Local now
+  stops at a client the trusted proxy (office-calculator-wui, R47) says is
+  on another machine. office-calculatord sets `Local: true` and trusts the
+  loopback interface, so a browser reaching the wui from this machine
+  (127.0.0.1, ::1, one of the machine's own addresses) still comes in as
+  local; a browser on another machine, which reaches the daemon only when
+  office-calculator-wui's `listen` is set off the loopback interface, is
+  now refused (the daemon gives no tokens), where it came in as local
+  before (app-spec 5947295). Checked against the workspace: build, the
+  race tests but e2e (which starts the daemon, not run on the host), vet
+  on four systems, all pass.
+- **R13, to adopt (app-requests.md, "Apps to adopt"):** the newest-state
+  channel is built (app-spec 491a057, app-plugin 154efcc,
+  app-client-typescript fed14c0): `clients.SetState(calcapi.StateEvent, state)` in the
+  service's `change`, under its lock; the renderers' `client.OnState`, the
+  page's `states:`; then `calcapi.State.Revision`, internal/link's
+  `latest`, the page's check in render and the renderers' Reload of State
+  can go (app.md, R13's "what it replaces").
+
 ## checking for framework changes
 
 The owner asks "check for framework changes" from time to time. Do this:

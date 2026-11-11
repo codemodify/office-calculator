@@ -277,3 +277,6 @@ into goframework-gaps.md.
 - docs/modes-research.md: which specialised tabs make sense, with
   screenshots in docs/screenshots/.
 - The readme's "# compared" table came out of both.
+
+## R93 adopted, 2026-11-12 (goframework app-spec fcff154, app-plugin 0d0a3ed)
+- calcapi's stub regenerated: it registers Calculator's method table (protocol.RegisterMethods), checked by calculator_stub_test.go; protocol no longer looks methods up by name, so office-calculatord (stripped, linux/amd64) went 12.33 -> 10.82 MB (-12.2%), no <ReflectMethod> in -dumpdep. After a change to calcapi.go, `go generate ./calcapi` as before.

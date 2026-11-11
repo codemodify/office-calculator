@@ -19,6 +19,24 @@ func NewCalculator(caller protocol.Caller) Calculator {
 
 type calculatorStub struct{ caller protocol.Caller }
 
+// Calculator's method table, from which protocol's Implement, Sessions and
+// Describe take its methods.
+func init() {
+	protocol.RegisterMethods[Calculator](
+		protocol.Method{Name: "Act", Func: Calculator.Act},
+		protocol.Method{Name: "ClearTape", Func: Calculator.ClearTape},
+		protocol.Method{Name: "Evaluate", Func: Calculator.Evaluate},
+		protocol.Method{Name: "Modes", Func: Calculator.Modes},
+		protocol.Method{Name: "Press", Func: Calculator.Press},
+		protocol.Method{Name: "Recall", Func: Calculator.Recall},
+		protocol.Method{Name: "SetField", Func: Calculator.SetField},
+		protocol.Method{Name: "SetMode", Func: Calculator.SetMode},
+		protocol.Method{Name: "SetSettings", Func: Calculator.SetSettings},
+		protocol.Method{Name: "State", Func: Calculator.State},
+		protocol.Method{Name: "Type", Func: Calculator.Type},
+	)
+}
+
 func (thisRef calculatorStub) State(ctx context.Context) (State, error) {
 	var out State
 	err := thisRef.caller.Invoke(ctx, calculatorAPI+".State", nil, &out)

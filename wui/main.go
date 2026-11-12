@@ -28,8 +28,9 @@ import (
 	disk "goframework.io/vfs-source-disk"
 )
 
-// Version is office-calculator-wui's version.
-const Version = "0.1.0"
+// Version is office-calculator-wui's version; a release may set it with
+// -ldflags "-X main.Version=...".
+var Version = "0.0.1"
 
 // Config is office-calculator-wui.json.
 type Config struct {
@@ -45,6 +46,10 @@ type Config struct {
 }
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
+		fmt.Println("office-calculator-wui", Version)
+		return
+	}
 	places, err := disk.UserPlaces("office-calculator")
 	if err != nil {
 		fail(err)

@@ -75,6 +75,32 @@ func showTape(t *testing.T, driver *uitest.Driver, thisRef *view) {
 	driver.Wait(func() bool { return thisRef.state.Settings.Tape && !thisRef.tapeBox.Hidden() })
 }
 
+// TestNothingOfItsOwnBeforeTheDaemon: until the daemon answers, the TUI
+// shows no tabs and no keypad of its own (it once showed the engine's), only
+// that it is connecting; the daemon's tabs come with the connection.
+func TestNothingOfItsOwnBeforeTheDaemon(t *testing.T) {
+	driver := uitest.NewDriver(t, uitest.Size(110, 34), uitest.WithOptions(ui.Options{Mouse: ui.MouseAll}))
+	thisRef := &view{app: driver.App, ctx: context.Background()}
+	driver.Start(thisRef.build())
+	driver.Wait(func() bool { return strings.Contains(driver.Screen(), "connecting…") })
+	if len(thisRef.modes) != 0 || len(thisRef.all) != 0 || thisRef.tabs.Len() != 0 || thisRef.grid != nil || len(thisRef.buttons) != 0 {
+		t.Fatalf("tabs or keys before the daemon answered (%d tabs, %d buttons):\n%s", thisRef.tabs.Len(), len(thisRef.buttons), driver.Screen())
+	}
+	for _, word := range []string{"Simple", "Office", "Science"} {
+		if strings.Contains(driver.Screen(), word) {
+			t.Fatalf("%q shown before the daemon answered:\n%s", word, driver.Screen())
+		}
+	}
+
+	// connected: the daemon's tabs
+	calculator := service.New(engine.Saved{}, func(state calcapi.State) { driver.App.Do(func() { thisRef.show(state) }) }, nil)
+	thisRef.calculator = calculator
+	driver.App.Do(func() { thisRef.display.setLink("", false) })
+	thisRef.fetchModes()
+	calculator.Connected(+1)
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeSimple && len(thisRef.buttons) > 0 })
+}
+
 func TestTyping(t *testing.T) {
 	driver, thisRef := start(t, calcapi.ModeSimple, nil)
 	showTape(t, driver, thisRef)

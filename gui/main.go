@@ -26,12 +26,14 @@ import (
 	"goframework.io/terminal"
 )
 
-// Version is office-calculator-gui's.
-const Version = "0.1.0"
+// Version is office-calculator-gui's; a release may set it with
+// -ldflags "-X main.Version=...".
+var Version = "0.0.1"
 
 type flags struct {
 	Daemon   string `flagName:"daemon" flagDescription:"office-calculatord's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
 	Headless bool   `flagName:"headless" flagDescription:"Paint the window offscreen, write office-calculator-gui.png into the current folder and exit"`
+	Version  bool   `flagName:"version" flagDescription:"Print the version and exit"`
 }
 
 func main() {
@@ -56,6 +58,10 @@ func command() (*cliflags.Command, error) {
 }
 
 func run(given *flags) error {
+	if given.Version {
+		fmt.Println("office-calculator-gui", Version)
+		return nil
+	}
 	address := given.Daemon
 	if address == "" {
 		var err error

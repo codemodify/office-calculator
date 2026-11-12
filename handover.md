@@ -2,8 +2,9 @@
 
 Where office-calculator stands, for whoever picks it up next (a new
 Claude session included). Written 2026-11-09. Read readme.md for what the
-calculator is and how it is laid out, and goframework-gaps.md for what
-the framework lacks; this file is what neither says.
+calculator is and how it is laid out, and this app's rows in goframework's
+ledger (`/home/user/go/src/goframework.io/app-requests.md`) for what the
+framework lacks; this file is what neither says.
 
 > **Since 2026-11-09 goframework-gaps.md is retired** (its last version is at
 > 7eb47db; a "goframework-gaps.md #N" in the code or the docs means that file).
@@ -32,17 +33,17 @@ and its Go and TypeScript stubs are generated from it.
   Claude` trailer, no "Generated with Claude Code" line, no footer, in
   commits, PRs or tags. Commits are the owner's alone. This is in
   ~/.claude/CLAUDE.md and overrides any default attribution.
-- Commit or push only when asked. **Nothing has been committed yet**: the
-  `dev` branch has no commits, and every file is untracked.
+- Commit locally when asked; push nothing until the owner says so. The
+  repository is on `dev`, committed.
 - Develop against the **local** goframework at ~/go/src/goframework.io,
   never a published copy. The point is to find what the framework lacks
   and report it fast.
 - Use the framework for everything it offers. Where it falls short, keep
-  the smallest workaround and log the gap in goframework-gaps.md: what we
-  need and why, what the framework does today, the workaround we keep
-  (with its file), and a suggested API. New gaps go under **Open**, and
-  numbers are never reused. An entry moves to the **Fixed** table only
-  once the fix holds in our own use, with a line on how that was checked.
+  the smallest workaround and add a row to the ledger (and message the
+  framework session): what we need and why, what the framework does today,
+  the workaround we keep (with its file), and a suggested API. A row moves
+  to Closed only once the fix holds in our own use, with a line on how
+  that was checked.
 - Asked for "run them so I can try": start the daemon and all three UIs
   (see below).
 
@@ -239,8 +240,8 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
 
 The owner asks "check for framework changes" from time to time. Do this:
 
-1. Look at what changed since the commit goframework-gaps.md says it was
-   checked against:
+1. Read this app's rows in app-requests.md ("Apps to adopt" first), and
+   look at what changed since the last round:
    - `git log` in ~/go/src/goframework.io (its notes);
    - `git log --since=…` in each module folder (each module is its own
      repo).
@@ -249,18 +250,16 @@ The owner asks "check for framework changes" from time to time. Do this:
      section on our gaps, with a "For callers" line saying what of ours
      can go.
 2. Rebuild and run the whole suite against the new workspace.
-3. Report what is ready to adopt. Adopt it when asked, then update
-   goframework-gaps.md (Fixed rows, the "checked against" line) and the
-   readme.
+3. Report what is ready to adopt. Adopt it when asked, then move the
+   ledger row to Closed (how it was checked) and update the readme.
 
 For large rounds, splitting the work by folder worked well: gui/, tui/,
 engine/ with internal/rates/, and daemon/ with wui/, internal/link/ and
 internal/service/. Each part reports its gaps, and one place merges them
-into goframework-gaps.md.
+into the ledger.
 
 ## next, when the owner wants it
 
-- **Commit:** the work so far, with no Claude attribution.
 - **Correct a tape line** and have totals and GT recompute (a desk
   calculator's check-and-correct): the main thing the readme's
   comparison says we lack.
@@ -268,7 +267,10 @@ into goframework-gaps.md.
   Today it has only a form.
 - **Before a public release,** remove the 12 non-free "reference only"
   images in docs/screenshots/ (listed in docs/screenshots/sources.md).
-- **Adopt framework fixes** for #17–#36 as goframework lands them.
+- **Adopt framework fixes** as the ledger's rows for this app land.
+- The release list is in ../release-gaps.md (office-calculator's "must"
+  rows): first run (F1), undo/redo in the daemon, one key table, a
+  user guide and screenshots from VMs, measurements.
 
 ## research done
 
@@ -280,3 +282,10 @@ into goframework-gaps.md.
 
 ## R93 adopted, 2026-11-12 (goframework app-spec fcff154, app-plugin 0d0a3ed)
 - calcapi's stub regenerated: it registers Calculator's method table (protocol.RegisterMethods), checked by calculator_stub_test.go; protocol no longer looks methods up by name, so office-calculatord (stripped, linux/amd64) went 12.33 -> 10.82 MB (-12.2%), no <ReflectMethod> in -dumpdep. After a change to calcapi.go, `go generate ./calcapi` as before.
+
+## the cheap sweep, 2026-11-12 (release-gaps.md)
+- Version 0.0.1 in all four programs (`var Version`, so a release can set it with `-ldflags "-X main.Version=..."`); `--version` prints it (the GUI and TUI through cliflags, the daemon and WUI before their config). No UI has an About. calcapi.Version (2.2.0) is the API's, unchanged. go.mod untouched (release time).
+- The TUI no longer shows tabs and a keypad of its own (engine.New().Modes()) before the daemon answers: no tabs, no keys, the display says "connecting…" until fetchModes brings the daemon's. tui no longer imports engine. Test: TestNothingOfItsOwnBeforeTheDaemon.
+- Handover's goframework-gaps.md lines pointed at the ledger.
+- Checked: vet on linux, windows, darwin, freebsd; `go test -race` of tui, gui, daemon (one package at a time).
+- Left for the owner: the 12 non-free images (history rewrite, the owner's); one key table across the UIs (which keys win: Ctrl+A or Alt+A, Ctrl+T or Alt+T).

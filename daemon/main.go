@@ -36,8 +36,9 @@ import (
 	statefile "goframework.io/vfs-statefile"
 )
 
-// Version is office-calculatord's version.
-const Version = "0.1.0"
+// Version is office-calculatord's version; a release may set it with
+// -ldflags "-X main.Version=...".
+var Version = "0.0.1"
 
 // Name is the application's name, which its folders and lock are named
 // after.
@@ -79,6 +80,10 @@ func origins(wui WUI) (list []string, err error) {
 }
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
+		fmt.Println("office-calculatord", Version)
+		return
+	}
 	places, err := disk.UserPlaces(Name)
 	if err != nil {
 		fail(err)

@@ -30,7 +30,6 @@ import (
 	"strings"
 
 	"github.com/codemodify/office-calculator/calcapi"
-	"github.com/codemodify/office-calculator/engine"
 	"github.com/codemodify/office-calculator/internal/link"
 	"goframework.io/cliflags"
 	"goframework.io/terminal"
@@ -39,11 +38,13 @@ import (
 	"goframework.io/terminal/input"
 )
 
-// Version is office-calculator-tui's.
-const Version = "0.2.0"
+// Version is office-calculator-tui's; a release may set it with
+// -ldflags "-X main.Version=...".
+var Version = "0.0.1"
 
 type flags struct {
-	Daemon string `flagName:"daemon" flagDescription:"office-calculatord's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
+	Daemon  string `flagName:"daemon" flagDescription:"office-calculatord's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
+	Version bool   `flagName:"version" flagDescription:"Print the version and exit"`
 }
 
 func main() {
@@ -68,6 +69,10 @@ func command() (*cliflags.Command, error) {
 }
 
 func run(given *flags) error {
+	if given.Version {
+		fmt.Println("office-calculator-tui", Version)
+		return nil
+	}
 	address := given.Daemon
 	if address == "" {
 		var err error
@@ -188,10 +193,9 @@ func (thisRef *view) build() ui.Widget {
 	}})
 	thisRef.app.AddCommand(ui.Command{Name: "settings.tax", Title: "Tax rate", Keys: []string{"ctrl+e"}, Run: thisRef.askTaxRate})
 
-	// the tabs are the daemon's; until it answers, the ones this build
-	// knows, which are the same
-	thisRef.setModes(engine.New().Modes())
-
+	// the tabs are the daemon's (fetchModes, once connected): until it
+	// answers there are none, no keypad, and the display says how the
+	// connection stands ("connecting…"), as the GUI and the page do
 	body := ui.Row(thisRef.frame, thisRef.side)
 	body.SetHeight(ui.Fill(1))
 	root := ui.Column(thisRef.tabs, body, thisRef.hints)

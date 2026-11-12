@@ -307,3 +307,12 @@ into the ledger.
 - Tests (ensure replaced: no daemon of the user's is ever started): internal/link TestEnsureSaysWhy, TestNoEnsureStartsNothing, TestStartProblem; wui TestStarter; wui/internal/server TestTheDaemonAway. e2e unchanged (explicit addresses, no Ensure).
 - Checks: vet linux, windows, darwin, freebsd; `go test -race` one package at a time (calcapi, daemon, e2e, engine, gui, internal/link, internal/rates, internal/service, tui, wui, wui/internal/server): all ok. No UI or daemon launched on the host.
 - Open: office-calculatord has no `install` command for a user service (system-service-all's manage could give one; the owner's call whether the daemon should start at login). The GUI's full reason is a 4 s toast; a persistent banner would need a widget of the GUI's own.
+
+## the first browser round, 2026-11-12 (desk VM)
+- Headless Chromium 156 in the desk VM (Debian 13), driven over the DevTools protocol from Node 24 (the round's scripts: the coordinating session's scratchpad, wuib/); the programs built for linux/amd64 into that scratchpad, never into bin/; run as an unprivileged user with its own HOME and XDG_RUNTIME_DIR. Collected: console errors, exceptions, failed loads and CSP violations (a securitypolicyviolation listener and Chromium's own log entries).
+- Before goframework app-spec 5ed414d no web UI connected: the page's WebSocket opened (the proxy presents the daemon's token at the handshake) and its plugin.connect, which carries none, was refused "no token or certificate"; clienthost now admits it by the handshake's token (R132). Rebuild the daemon against the workspace.
+- office-calculator-wui passes: launch link (good once, gone from the address bar,
+  the cookie HttpOnly and SameSite=Strict), keypad from the daemon's state, 12+30
+  Enter = 42, Alt+T the tape, Alt+A the tabs, a key clicked, POST /logout then the
+  page refused; no console error, no CSP violation. The page has no logout control
+  (POST /logout from the page): whether it should have one is the owner's.

@@ -18,7 +18,7 @@ func TestStarter(t *testing.T) {
 	release := make(chan struct{})
 	ensureDaemon = func(ctx context.Context, options ensure.Options) (ensure.Result, error) {
 		calls.Add(1)
-		if options.Name != "office-calculatord" || options.Lock != "/run/x/office-calculatord.sock.start.lock" || options.Service == nil {
+		if options.Name != "office-calculatord" || options.Lock != "" || options.Service == nil {
 			t.Errorf("ensure's options: %+v", options)
 		}
 		options.Starting(ensure.Program)
@@ -26,7 +26,7 @@ func TestStarter(t *testing.T) {
 		return ensure.Result{}, &ensure.Error{Err: ensure.ErrEnded, Text: "office-calculatord ended before it was ready (exit status 1)"}
 	}
 	defer func() { ensureDaemon = ensure.Daemon }()
-	daemons := &starter{ctx: context.Background(), address: DefaultDaemon, lockFile: "/run/x/office-calculatord.sock.start.lock",
+	daemons := &starter{ctx: context.Background(), address: DefaultDaemon,
 		log: func(string, ...any) {}, again: time.Hour}
 	daemons.start(true)
 	wait := func(want string, problem bool) {

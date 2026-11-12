@@ -124,9 +124,7 @@ func main() {
 			// cannot reach it; the page shows why it could not be
 			if settings.Daemon == DefaultDaemon {
 				daemons := &starter{ctx: daemonContext, address: settings.Daemon, logs: places.Logs, log: a.Log.Warningf,
-					again:    30 * time.Second,
-					lockFile: filepath.Join(places.Runtime, calcapi.SocketName) + ".start.lock", // the renderers' (ensure's, beside the socket)
-				}
+					again: 30 * time.Second}
 				serverConfig.DaemonStatus = daemons.status
 				serverConfig.Unreachable = func() { daemons.start(false) }
 				daemons.start(true)

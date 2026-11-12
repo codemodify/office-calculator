@@ -19,12 +19,11 @@ var ensureDaemon = ensure.Daemon
 // every again, whenever a page's connection cannot reach it. It keeps
 // what the page shows meanwhile (server.Config.DaemonStatus).
 type starter struct {
-	ctx      context.Context
-	address  string
-	logs     string
-	lockFile string // the renderers' lock: beside the daemon's socket
-	log      func(format string, v ...any)
-	again    time.Duration
+	ctx     context.Context
+	address string
+	logs    string
+	log     func(format string, v ...any)
+	again   time.Duration
 
 	mutex   sync.Mutex
 	busy    bool
@@ -45,7 +44,7 @@ func (thisRef *starter) start(forced bool) {
 	thisRef.mutex.Unlock()
 	go func() {
 		_, err := ensureDaemon(thisRef.ctx, ensure.Options{
-			Name: link.Daemon, Address: thisRef.address, Logs: thisRef.logs, Lock: thisRef.lockFile,
+			Name: link.Daemon, Address: thisRef.address, Logs: thisRef.logs, // the renderers' lock too: ensure's, by the daemon's name
 			Service: userservice.Starter(link.Daemon),
 			Starting: func(ensure.How) {
 				thisRef.mutex.Lock()

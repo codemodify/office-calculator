@@ -73,7 +73,7 @@ type Options struct {
 	// cells), and "" once connected.
 	Status func(text string, problem bool)
 	// Ensure starts office-calculatord first when it does not answer
-	// (goframework R114's ensure: the user's service, else the program
+	// (goframework R115's ensure: the user's service, else the program
 	// next to this one or on PATH, its output in the log folder's
 	// office-calculatord.log), and again, at most every 30 s, while it
 	// stays away. Only for the default address, where the daemon listens

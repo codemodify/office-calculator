@@ -12,7 +12,7 @@ import (
 // The web UI starts office-calculatord (a stand-in for ensure.Daemon here:
 // none of the user's is started), says "starting…" meanwhile and why it
 // could not after, and starts it again when a page cannot reach it, at
-// most every again (R114).
+// most every again (R115).
 func TestStarter(t *testing.T) {
 	var calls atomic.Int32
 	release := make(chan struct{})

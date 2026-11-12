@@ -395,7 +395,7 @@ function statusText(status: Status): { text: string; problem: boolean } {
 
 // daemonStatus shows, while the daemon is away, what the web UI says of
 // it: "starting office-calculatord…", or why it could not be started
-// (GET /daemon; the web UI starts it, R114), in place of the connection's
+// (GET /daemon; the web UI starts it, R115), in place of the connection's
 // words; nothing when it has nothing to say.
 async function daemonStatus(): Promise<void> {
 	try {

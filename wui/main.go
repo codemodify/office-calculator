@@ -120,7 +120,7 @@ func main() {
 				Listen: settings.Listen, Hosts: settings.Hosts, Key: key, Token: token}
 			// office-calculatord started when it does not answer at the
 			// default address, where it listens when started with no
-			// arguments (goframework R114): now, and again when a page
+			// arguments (goframework R115): now, and again when a page
 			// cannot reach it; the page shows why it could not be
 			if settings.Daemon == DefaultDaemon {
 				daemons := &starter{ctx: daemonContext, address: settings.Daemon, logs: places.Logs, log: a.Log.Warningf,

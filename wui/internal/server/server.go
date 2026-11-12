@@ -66,7 +66,7 @@ type Config struct {
 	// as JSON {"text", "problem"}.
 	DaemonStatus func() (text string, problem bool)
 	// Unreachable, when given, is told each time a page's connection
-	// cannot reach the daemon (the web UI starts it again, R114).
+	// cannot reach the daemon (the web UI starts it again, R115).
 	Unreachable func()
 }
 

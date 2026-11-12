@@ -11,7 +11,7 @@ import (
 )
 
 // A page that cannot reach the daemon tells the web UI (which starts it
-// again, R114), and GET /daemon says what the page shows meanwhile; both
+// again, R115), and GET /daemon says what the page shows meanwhile; both
 // behind the session, as every path.
 func TestTheDaemonAway(t *testing.T) {
 	gone, err := net.Listen("tcp", "127.0.0.1:0") // an address nothing answers at

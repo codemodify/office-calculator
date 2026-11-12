@@ -15,7 +15,7 @@ import (
 var ensureDaemon = ensure.Daemon
 
 // starter starts office-calculatord for the page when it does not answer
-// at the default address (goframework R114): at start, and again, at most
+// at the default address (goframework R115): at start, and again, at most
 // every again, whenever a page's connection cannot reach it. It keeps
 // what the page shows meanwhile (server.Config.DaemonStatus).
 type starter struct {

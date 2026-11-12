@@ -86,7 +86,7 @@ func run(given *flags) error {
 	view := newView(window)
 	view.calculator = link.Start(ctx, link.Options{
 		Address: address, Name: "desktop", Version: Version, Token: token,
-		Ensure:    given.Daemon == "", // the default address: started when it does not answer (R114)
+		Ensure:    given.Daemon == "", // the default address: started when it does not answer (R115)
 		State:     func(state calcapi.State) { application.Post(func() { view.show(state) }) },
 		Connected: func(connected bool) { application.Post(func() { view.connected(connected) }) },
 		Status:    func(text string, problem bool) { application.Post(func() { view.screen.setLink(text, problem) }) },

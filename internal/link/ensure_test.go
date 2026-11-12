@@ -17,7 +17,7 @@ import (
 // With Ensure, a renderer starts office-calculatord first (here a stand-in
 // for ensure.Daemon: no daemon of the user's is started) and says so; when
 // it cannot be, the display keeps why, short, while the client dials, the
-// whole sentence goes to Failed, and the start is tried again (R114).
+// whole sentence goes to Failed, and the start is tried again (R115).
 func TestEnsureSaysWhy(t *testing.T) {
 	var calls atomic.Int32
 	address := "unix://" + filepath.Join(t.TempDir(), "absent.sock")

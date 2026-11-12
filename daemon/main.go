@@ -80,10 +80,8 @@ func origins(wui WUI) (list []string, err error) {
 }
 
 func main() {
-	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
-		fmt.Println("office-calculatord", Version)
-		return
-	}
+	// --version answers before the configuration is read (goframework R105).
+	app.AnswerVersion("office-calculatord", Version)
 	places, err := disk.UserPlaces(Name)
 	if err != nil {
 		fail(err)

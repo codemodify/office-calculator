@@ -33,7 +33,6 @@ var Version = "0.0.1"
 type flags struct {
 	Daemon   string `flagName:"daemon" flagDescription:"office-calculatord's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
 	Headless bool   `flagName:"headless" flagDescription:"Paint the window offscreen, write office-calculator-gui.png into the current folder and exit"`
-	Version  bool   `flagName:"version" flagDescription:"Print the version and exit"`
 }
 
 func main() {
@@ -50,6 +49,7 @@ func main() {
 func command() (*cliflags.Command, error) {
 	return &cliflags.Command{
 		Name:        "office-calculator-gui",
+		Version:     Version, // --version (goframework R105)
 		Description: "office-calculator in a window: the calculator office-calculatord owns",
 		Flags:       &flags{},
 		Examples:    []string{"office-calculator-gui", "office-calculator-gui --daemon ws://127.0.0.1:50110/clients", "office-calculator-gui --headless"},
@@ -58,10 +58,6 @@ func command() (*cliflags.Command, error) {
 }
 
 func run(given *flags) error {
-	if given.Version {
-		fmt.Println("office-calculator-gui", Version)
-		return nil
-	}
 	address := given.Daemon
 	if address == "" {
 		var err error

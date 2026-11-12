@@ -46,10 +46,8 @@ type Config struct {
 }
 
 func main() {
-	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
-		fmt.Println("office-calculator-wui", Version)
-		return
-	}
+	// --version answers before the configuration is read (goframework R105).
+	app.AnswerVersion("office-calculator-wui", Version)
 	places, err := disk.UserPlaces("office-calculator")
 	if err != nil {
 		fail(err)

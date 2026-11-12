@@ -43,8 +43,7 @@ import (
 var Version = "0.0.1"
 
 type flags struct {
-	Daemon  string `flagName:"daemon" flagDescription:"office-calculatord's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
-	Version bool   `flagName:"version" flagDescription:"Print the version and exit"`
+	Daemon string `flagName:"daemon" flagDescription:"office-calculatord's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
 }
 
 func main() {
@@ -61,6 +60,7 @@ func main() {
 func command() (*cliflags.Command, error) {
 	return &cliflags.Command{
 		Name:        "office-calculator-tui",
+		Version:     Version, // --version (goframework R105)
 		Description: "office-calculator in a terminal: the calculator office-calculatord owns",
 		Flags:       &flags{},
 		Examples:    []string{"office-calculator-tui", "office-calculator-tui --daemon ws://127.0.0.1:50110/clients"},
@@ -69,10 +69,6 @@ func command() (*cliflags.Command, error) {
 }
 
 func run(given *flags) error {
-	if given.Version {
-		fmt.Println("office-calculator-tui", Version)
-		return nil
-	}
 	address := given.Daemon
 	if address == "" {
 		var err error

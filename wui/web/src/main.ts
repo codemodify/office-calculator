@@ -393,6 +393,24 @@ function statusText(status: Status): { text: string; problem: boolean } {
 	return { text: "", problem: false };
 }
 
+// daemonStatus shows, while the daemon is away, what the web UI says of
+// it: "starting office-calculatord…", or why it could not be started
+// (GET /daemon; the web UI starts it, R114), in place of the connection's
+// words; nothing when it has nothing to say.
+async function daemonStatus(): Promise<void> {
+	try {
+		const response = await fetch("/daemon", { cache: "no-store" });
+		if (!response.ok) return;
+		const daemon = (await response.json()) as { text: string; problem: boolean };
+		if (daemon.text && link.text !== "") {
+			link = { text: daemon.text, problem: daemon.problem };
+			renderStatus();
+		}
+	} catch {
+		// the web UI itself is away: the connection's words stay
+	}
+}
+
 function renderStatus(): void {
 	const status = $("status");
 	status.classList.toggle("offline", link.problem);
@@ -423,6 +441,7 @@ function start(): void {
 		onStatus: (status) => {
 			link = statusText(status);
 			renderStatus();
+			if (status.phase !== "connected") void daemonStatus();
 		},
 		// at each connection the tabs, read again while the call fails; the
 		// state comes on its own (states), shown once the tabs are here

@@ -25,6 +25,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net"
@@ -59,6 +60,14 @@ type Config struct {
 	// (office-calculatord.token), read at each connection passed on; nil:
 	// none presented.
 	Token func() (string, error)
+	// DaemonStatus, when given, says what the page shows while office-calculatord
+	// is away: "starting office-calculatord…", or why it could not be
+	// started (problem); "" when nothing. GET /daemon serves it to the page,
+	// as JSON {"text", "problem"}.
+	DaemonStatus func() (text string, problem bool)
+	// Unreachable, when given, is told each time a page's connection
+	// cannot reach the daemon (the web UI starts it again, R114).
+	Unreachable func()
 }
 
 // Server is the web UI's handler.
@@ -117,7 +126,19 @@ func New(config Config) (server *Server, err error) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Write([]byte(favicon))
 	})
-	mux.Handle("GET /clients", origins(proxy(target, config.Token, config.Log)))
+	mux.Handle("GET /clients", origins(proxy(target, config.Token, config.Log, config.Unreachable)))
+	mux.HandleFunc("GET /daemon", func(w http.ResponseWriter, _ *http.Request) {
+		var status struct {
+			Text    string `json:"text"`
+			Problem bool   `json:"problem"`
+		}
+		if config.DaemonStatus != nil {
+			status.Text, status.Problem = config.DaemonStatus()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(status)
+	})
 	mux.Handle("POST /logout", origins(launch.Logout()))
 	return &Server{handler: mux, launch: launch}, nil
 }
@@ -130,7 +151,7 @@ func New(config Config) (server *Server, err error) {
 // directly (R47); and with the daemon's token (token) in Authorization, in
 // place of anything the browser sent there, the session cookie staying
 // here (R112).
-func proxy(target *url.URL, token func() (string, error), log func(string, ...any)) http.Handler {
+func proxy(target *url.URL, token func() (string, error), log func(string, ...any), unreachable func()) http.Handler {
 	upstream := *target
 	upstream.Scheme = map[string]string{"ws": "http", "wss": "https"}[target.Scheme]
 	forward := httpserver.Forward(httpserver.Proxies{})
@@ -152,6 +173,9 @@ func proxy(target *url.URL, token func() (string, error), log func(string, ...an
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			log("passing a page's connection on to office-calculatord: %v", err)
 			http.Error(w, "office-calculatord cannot be reached", http.StatusBadGateway)
+			if unreachable != nil {
+				unreachable()
+			}
 		},
 	}
 }

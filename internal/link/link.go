@@ -9,10 +9,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/codemodify/office-calculator/calcapi"
 	client "goframework.io/app-plugin/client"
+	"goframework.io/app-plugin/client/ensure"
+	"goframework.io/app-plugin/client/ensure/userservice"
 	"goframework.io/app-spec/protocol/transport"
 	disk "goframework.io/vfs-source-disk"
 
@@ -28,6 +31,10 @@ func DefaultAddress() (string, error) {
 	}
 	return "unix://" + filepath.ToSlash(filepath.Join(places.Runtime, calcapi.SocketName)), nil
 }
+
+// Daemon is the daemon's program, which a renderer starts when it does not
+// answer at the default address (Options.Ensure).
+const Daemon = "office-calculatord"
 
 // Token is the token to present to the daemon at address: given, when
 // one is; none for its socket, which only the user reaches and which
@@ -65,6 +72,106 @@ type Options struct {
 	// the daemon, retrying in 4s" (short: a terminal's display is 40
 	// cells), and "" once connected.
 	Status func(text string, problem bool)
+	// Ensure starts office-calculatord first when it does not answer
+	// (goframework R114's ensure: the user's service, else the program
+	// next to this one or on PATH, its output in the log folder's
+	// office-calculatord.log), and again, at most every 30 s, while it
+	// stays away. Only for the default address, where the daemon listens
+	// when started with no arguments.
+	Ensure bool
+}
+
+// ensureDaemon is ensure.Daemon; the tests replace it, so that none starts
+// a daemon of the user's.
+var ensureDaemon = ensure.Daemon
+
+// ensureAgain is how long a renderer waits before starting the daemon
+// again after it could not.
+var ensureAgain = 30 * time.Second
+
+// StartProblem is why the daemon could not be started, in words short
+// enough for a terminal's display; the whole sentence goes to Failed.
+func StartProblem(err error) string {
+	switch {
+	case errors.Is(err, ensure.ErrNotFound):
+		return Daemon + " not found"
+	case errors.Is(err, ensure.ErrEnded):
+		return Daemon + " failed to start"
+	case errors.Is(err, ensure.ErrTimeout):
+		return Daemon + " did not start"
+	}
+	return "can't start " + Daemon
+}
+
+// starter starts the daemon for Start (Options.Ensure), one start at a
+// time, and keeps why it could not until a connection is made.
+type starter struct {
+	options Options
+	ensure  func(context.Context, ensure.Options) (ensure.Result, error)
+	again   time.Duration
+	lock    sync.Mutex
+	busy    bool
+	last    time.Time
+	problem string // StartProblem's, "" once connected or started
+}
+
+// start starts the daemon, once at a time, and tells the renderer.
+func (thisRef *starter) start(ctx context.Context) {
+	thisRef.lock.Lock()
+	if thisRef.busy {
+		thisRef.lock.Unlock()
+		return
+	}
+	thisRef.busy, thisRef.last = true, time.Now()
+	thisRef.lock.Unlock()
+
+	settings := ensure.Options{
+		Name: Daemon, Address: thisRef.options.Address,
+		Service: userservice.Starter(Daemon),
+		Starting: func(ensure.How) {
+			if thisRef.options.Status != nil {
+				thisRef.options.Status("starting "+Daemon+"…", false)
+			}
+		},
+	}
+	if places, err := disk.UserPlaces("office-calculator"); err == nil {
+		settings.Logs = places.Logs
+	}
+	_, err := thisRef.ensure(ctx, settings)
+	thisRef.lock.Lock()
+	thisRef.busy, thisRef.problem = false, ""
+	if err != nil && ctx.Err() == nil {
+		thisRef.problem = StartProblem(err)
+	}
+	problem := thisRef.problem
+	thisRef.lock.Unlock()
+	if problem != "" {
+		if thisRef.options.Status != nil {
+			thisRef.options.Status(problem, true)
+		}
+		if thisRef.options.Failed != nil {
+			thisRef.options.Failed(err)
+		}
+	}
+}
+
+// status is the connection's status as the renderer shows it: while the
+// daemon could not be started, why, and that start is tried again, at
+// most every ensureAgain, as the connection waits.
+func (thisRef *starter) status(ctx context.Context, status client.Status) (string, bool) {
+	text, problem := StatusText(status)
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	if status.Phase == client.Connected {
+		thisRef.problem = ""
+	}
+	if thisRef.problem == "" || status.Phase != client.Waiting && status.Phase != client.Connecting {
+		return text, problem
+	}
+	if !thisRef.busy && time.Since(thisRef.last) >= thisRef.again {
+		go thisRef.start(ctx)
+	}
+	return thisRef.problem, true
 }
 
 // StatusText is a connection's status in words for the person, and
@@ -93,11 +200,12 @@ func StatusText(status client.Status) (string, bool) {
 // returns the calculator's API at once: its calls fail with
 // client.ErrNotConnected while there is no connection.
 func Start(ctx context.Context, options Options) calcapi.Calculator {
+	starter := &starter{options: options, ensure: ensureDaemon, again: ensureAgain}
 	connection, err := client.New(client.Options{
 		Address: options.Address, Name: options.Name, Version: options.Version, Token: options.Token, Reconnect: true,
 		Status: func(status client.Status) {
 			if options.Status != nil {
-				options.Status(StatusText(status))
+				options.Status(starter.status(ctx, status))
 			}
 		},
 		Connected: func(ctx context.Context, _ *client.Connection) {
@@ -115,7 +223,19 @@ func Start(ctx context.Context, options Options) calcapi.Calculator {
 		return calcapi.NewCalculator(failing{err})
 	}
 	calculator := calcapi.NewCalculator(connection)
-	connection.Start()
+	if options.Ensure {
+		go func() {
+			// the daemon started first, if it must be, then dialled: the
+			// window says "starting office-calculatord…" meanwhile, or why
+			// it could not be, and dials all the same (one started by hand)
+			starter.start(ctx)
+			if ctx.Err() == nil {
+				connection.Start()
+			}
+		}()
+	} else {
+		connection.Start()
+	}
 	go func() {
 		select {
 		case <-ctx.Done():

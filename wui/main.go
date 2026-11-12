@@ -45,6 +45,9 @@ import (
 	disk "goframework.io/vfs-source-disk"
 )
 
+// DefaultDaemon is office-calculatord's clients' WebSocket by default.
+const DefaultDaemon = "ws://127.0.0.1:50110/clients"
+
 // KeyFile holds the key the launch links are signed with, in the runtime
 // folder.
 const KeyFile = "office-calculator-wui.key"
@@ -78,7 +81,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	settings := Config{Listen: "127.0.0.1:50111", Daemon: "ws://127.0.0.1:50110/clients"} // the defaults
+	settings := Config{Listen: "127.0.0.1:50111", Daemon: DefaultDaemon} // the defaults
 	if _, err := config.Load(&settings,
 		source.Open(filepath.Join(places.Config, "office-calculator-wui.json")),
 		source.Environment("OFFICE_CALCULATOR_WUI"),
@@ -98,6 +101,8 @@ func main() {
 		return
 	}
 
+	daemonContext, stopDaemonStarts := context.WithCancel(context.Background())
+	defer stopDaemonStarts()
 	var listener net.Listener
 	var web *httpserver.Server
 	app.Run(app.App[Config]{
@@ -111,8 +116,22 @@ func main() {
 			if err != nil {
 				return err
 			}
-			handler, err := server.New(server.Config{Daemon: settings.Daemon, Page: frontend.Files, Log: a.Log.Warningf,
-				Listen: settings.Listen, Hosts: settings.Hosts, Key: key, Token: token})
+			serverConfig := server.Config{Daemon: settings.Daemon, Page: frontend.Files, Log: a.Log.Warningf,
+				Listen: settings.Listen, Hosts: settings.Hosts, Key: key, Token: token}
+			// office-calculatord started when it does not answer at the
+			// default address, where it listens when started with no
+			// arguments (goframework R114): now, and again when a page
+			// cannot reach it; the page shows why it could not be
+			if settings.Daemon == DefaultDaemon {
+				daemons := &starter{ctx: daemonContext, address: settings.Daemon, logs: places.Logs, log: a.Log.Warningf,
+					again:    30 * time.Second,
+					lockFile: filepath.Join(places.Runtime, calcapi.SocketName) + ".start.lock", // the renderers' (ensure's, beside the socket)
+				}
+				serverConfig.DaemonStatus = daemons.status
+				serverConfig.Unreachable = func() { daemons.start(false) }
+				daemons.start(true)
+			}
+			handler, err := server.New(serverConfig)
 			if err != nil {
 				return err
 			}
@@ -138,6 +157,7 @@ func main() {
 			return web.Serve(listener) // nil once Stop began
 		},
 		Stop: func(ctx context.Context, a *app.Context[Config]) error {
+			stopDaemonStarts()
 			return web.Shutdown(ctx)
 		},
 	})

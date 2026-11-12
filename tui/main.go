@@ -91,7 +91,8 @@ func run(given *flags) error {
 	view := &view{app: app, ctx: ctx}
 	view.calculator = link.Start(ctx, link.Options{
 		Address: address, Name: "terminal", Version: Version, Token: token,
-		State: func(state calcapi.State) { app.Do(func() { view.show(state) }) },
+		Ensure: given.Daemon == "", // the default address: started when it does not answer (R114)
+		State:  func(state calcapi.State) { app.Do(func() { view.show(state) }) },
 		Connected: func(connected bool) {
 			if connected {
 				app.Do(view.fetchModes)

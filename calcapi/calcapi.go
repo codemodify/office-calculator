@@ -35,6 +35,12 @@ const Version = "2.2.0"
 // "office-calculator"), where the renderers on this machine dial it.
 const SocketName = "office-calculatord.sock"
 
+// TokenFile is the token file's name beside the socket: the token the
+// user's programs present when they reach the daemon over its WebSocket,
+// which every user of the machine reaches (goframework.io/app-spec's
+// transport.TokenFile: made when missing, only the user may read it).
+const TokenFile = "office-calculatord.token"
+
 // Calculator is offered by the daemon to its renderers.
 type Calculator interface {
 	// State is the calculator as it is now.

@@ -25,6 +25,7 @@ func TestOnlyItsOwnPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	session := signInTo(t, handler, "127.0.0.1:50111")
 	for _, c := range []struct {
 		name, host, path, origin string
 		want                     int
@@ -47,6 +48,7 @@ func TestOnlyItsOwnPage(t *testing.T) {
 		if c.origin != "" {
 			request.Header.Set("Origin", c.origin)
 		}
+		request.AddCookie(session)
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
 		if recorder.Code != c.want {
@@ -69,11 +71,13 @@ func TestThePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	session := signInTo(t, handler, "127.0.0.1:50111")
 	get := func(host, path, etag string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodGet, "http://"+host+path, nil)
 		if etag != "" {
 			request.Header.Set("If-None-Match", etag)
 		}
+		request.AddCookie(session)
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
 		return recorder

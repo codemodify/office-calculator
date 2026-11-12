@@ -14,11 +14,20 @@
 // (goframework's review, 2026-11-03; ledger R25, R38). The daemon is told
 // each browser's address (httpserver.Forward: the Forwarded header, what
 // the browser sent replaced), which it takes from this machine alone (R47).
+//
+// Every request needs a session (httpserver.Launch, goframework R112): the
+// person opens a link carrying a launch token (Link), good once, for ten
+// minutes, which the browser exchanges for a session cookie (HttpOnly,
+// SameSite=Strict, named after the port); POST /logout ends it, and the
+// page's WebSocket with it. The page's WebSocket goes on to the daemon
+// with the token the daemon admits WebSocket clients by (Config.Token),
+// never the session cookie.
 package server
 
 import (
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -42,12 +51,35 @@ type Config struct {
 	// Hosts are more names it answers to ("calc.example.lan:50111"), for
 	// a server reached through a proxy or by another name.
 	Hosts []string
+	// Key signs the launch links (32 bytes or more), so that another
+	// program holding it (office-calculator-wui link) makes them too;
+	// empty: a key of the server's own.
+	Key []byte
+	// Token is the token the daemon admits WebSocket clients by
+	// (office-calculatord.token), read at each connection passed on; nil:
+	// none presented.
+	Token func() (string, error)
 }
 
-// New returns the server's handler. A name in Hosts that is not a Host
-// value (host[:port]) is an error, and so is a server with no names: one
+// Server is the web UI's handler.
+type Server struct {
+	handler http.Handler
+	launch  *httpserver.Launch
+}
+
+// ServeHTTP serves a request.
+func (thisRef *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	thisRef.handler.ServeHTTP(w, r)
+}
+
+// Link returns the page's address base ("http://127.0.0.1:50111/") with a
+// new launch token, good once, for ten minutes.
+func (thisRef *Server) Link(base string) (string, error) { return thisRef.launch.Link(base) }
+
+// New returns the server. A name in Hosts that is not a Host value
+// (host[:port]) is an error, and so is a server with no names: one
 // listening off the loopback interface with no Hosts.
-func New(config Config) (handler http.Handler, err error) {
+func New(config Config) (server *Server, err error) {
 	target, err := url.Parse(config.Daemon)
 	if err != nil || (target.Scheme != "ws" && target.Scheme != "wss") {
 		return nil, fmt.Errorf("the daemon's address %q is not a ws:// or wss:// URL", config.Daemon)
@@ -61,30 +93,44 @@ func New(config Config) (handler http.Handler, err error) {
 	}
 	defer func() { // Hosts and OriginsOf panic on a name that is not a Host value
 		if problem := recover(); problem != nil {
-			handler, err = nil, fmt.Errorf("the server's names (listen %q, hosts %q): %v", config.Listen, config.Hosts, problem)
+			server, err = nil, fmt.Errorf("the server's names (listen %q, hosts %q): %v", config.Listen, config.Hosts, problem)
 		}
 	}()
 	names := append(httpserver.LoopbackNames(config.Listen), config.Hosts...)
 	if len(names) == 0 { // Hosts would refuse every request
 		return nil, fmt.Errorf("the server's address %q is not on the loopback interface: give the names it is reached by in hosts", config.Listen)
 	}
-	mux := httpserver.NewMux(httpserver.Hosts(names...), httpserver.SecurityHeaders(""), httpserver.Recover(nil))
+	if config.Token == nil {
+		config.Token = func() (string, error) { return "", nil }
+	}
+	// the cookie named after the port: cookies are not kept to a port, so
+	// two office-calculator-wui (two users') on one machine keep apart
+	_, port, _ := net.SplitHostPort(config.Listen)
+	launch, err := httpserver.NewLaunch(httpserver.LaunchSettings{Cookie: "office-calculator-wui-" + port, Key: config.Key})
+	if err != nil {
+		return nil, err
+	}
+	origins := httpserver.Origins(httpserver.OriginsOf(config.Listen, config.Hosts...)...)
+	mux := httpserver.NewMux(httpserver.Hosts(names...), httpserver.SecurityHeaders(""), httpserver.Recover(nil), launch.Require)
 	mux.Handle("GET /", page)
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Write([]byte(favicon))
 	})
-	mux.Handle("GET /clients", httpserver.Origins(httpserver.OriginsOf(config.Listen, config.Hosts...)...)(proxy(target, config.Log)))
-	return mux, nil
+	mux.Handle("GET /clients", origins(proxy(target, config.Token, config.Log)))
+	mux.Handle("POST /logout", origins(launch.Logout()))
+	return &Server{handler: mux, launch: launch}, nil
 }
 
 // proxy passes the page's WebSocket on to the daemon with the page's Origin
 // as the browser sent it, so that the daemon's own check (its Origins:
 // the same origins by default) refuses what Origins let through by
-// mistake, 403, which comes back to the browser as it is (R25); and with
+// mistake, 403, which comes back to the browser as it is (R25); with
 // the browser's address in Forwarded, browsers coming to this server
-// directly (R47).
-func proxy(target *url.URL, log func(string, ...any)) http.Handler {
+// directly (R47); and with the daemon's token (token) in Authorization, in
+// place of anything the browser sent there, the session cookie staying
+// here (R112).
+func proxy(target *url.URL, token func() (string, error), log func(string, ...any)) http.Handler {
 	upstream := *target
 	upstream.Scheme = map[string]string{"ws": "http", "wss": "https"}[target.Scheme]
 	forward := httpserver.Forward(httpserver.Proxies{})
@@ -94,6 +140,13 @@ func proxy(target *url.URL, log func(string, ...any)) http.Handler {
 			request.Out.URL.RawPath = ""
 			request.Out.Host = upstream.Host
 			forward(request.Out, request.In)
+			request.Out.Header.Del("Cookie")
+			request.Out.Header.Del("Authorization")
+			if token, err := token(); err != nil {
+				log("the daemon's token: %v", err)
+			} else if token != "" {
+				request.Out.Header.Set("Authorization", "Bearer "+token)
+			}
 		},
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {

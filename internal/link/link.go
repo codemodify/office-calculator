@@ -8,10 +8,12 @@ import (
 	"errors"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/codemodify/office-calculator/calcapi"
 	client "goframework.io/app-plugin/client"
+	"goframework.io/app-spec/protocol/transport"
 	disk "goframework.io/vfs-source-disk"
 
 	// ws:// addresses too: --daemon ws://host:50110/clients
@@ -27,10 +29,29 @@ func DefaultAddress() (string, error) {
 	return "unix://" + filepath.ToSlash(filepath.Join(places.Runtime, calcapi.SocketName)), nil
 }
 
+// Token is the token to present to the daemon at address: given, when
+// one is; none for its socket, which only the user reaches and which
+// admits the user's programs without one (a token there is checked, and a
+// wrong one refused); for a ws:// or wss:// address, the one in
+// office-calculatord.token in the user's runtime folder, which the daemon
+// admits (made when missing: the renderer may start first).
+func Token(address, given string) (string, error) {
+	if given != "" || !strings.HasPrefix(address, "ws://") && !strings.HasPrefix(address, "wss://") {
+		return given, nil
+	}
+	places, err := disk.UserPlaces("office-calculator")
+	if err != nil {
+		return "", err
+	}
+	return transport.TokenFile(filepath.Join(places.Runtime, calcapi.TokenFile))
+}
+
 // Options are what a renderer hears; both are called from the
 // connection's goroutines, so a renderer posts them to its UI's.
 type Options struct {
 	Address, Name, Version string
+	// Token is presented to the daemon (Token's): none on its socket.
+	Token string
 	// State is told the calculator each time it changes, and as each
 	// connection is made.
 	State func(calcapi.State)
@@ -73,7 +94,7 @@ func StatusText(status client.Status) (string, bool) {
 // client.ErrNotConnected while there is no connection.
 func Start(ctx context.Context, options Options) calcapi.Calculator {
 	connection, err := client.New(client.Options{
-		Address: options.Address, Name: options.Name, Version: options.Version, Reconnect: true,
+		Address: options.Address, Name: options.Name, Version: options.Version, Token: options.Token, Reconnect: true,
 		Status: func(status client.Status) {
 			if options.Status != nil {
 				options.Status(StatusText(status))

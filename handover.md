@@ -61,7 +61,8 @@ Running, as done for the owner:
 
 ```sh
 setsid nohup bin/office-calculatord &        # first; socket in $XDG_RUNTIME_DIR, ws://127.0.0.1:50110/clients
-setsid nohup bin/office-calculator-wui &     # http://127.0.0.1:50111/
+setsid nohup bin/office-calculator-wui &     # http://127.0.0.1:50111/: needs a session
+bin/office-calculator-wui open               # opens a launch link (or `link` prints one)
 setsid nohup bin/office-calculator-gui &
 setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
 ```
@@ -289,3 +290,12 @@ into the ledger.
 - Handover's goframework-gaps.md lines pointed at the ledger.
 - Checked: vet on linux, windows, darwin, freebsd; `go test -race` of tui, gui, daemon (one package at a time).
 - Left for the owner: the 12 non-free images (history rewrite, the owner's); one key table across the UIs (which keys win: Ctrl+A or Alt+A, Ctrl+T or Alt+T).
+
+## R112 (F2) adopted, 2026-11-13: only the owner's user comes in
+- Framework: networking-http-server fdde763 (`Launch`), app-spec f90326d (`transport.TokenFile`). Done the commander way (commanderd 9d5579a, commander-wui 2a06314).
+- office-calculatord: `Local: true` is gone. `LocalSockets: true` (the unix socket admits the user's programs without a token; a wrong token there is refused); ws:// needs a token: the one in `<runtime>/office-calculator/office-calculatord.token` (`calcapi.TokenFile`, made by `transport.TokenFile`, 0600; identity `owner`) or one of the new `tokens` setting (office-calculatord.json, token -> name). Origins and R47's Proxies unchanged.
+- office-calculator-wui: every path needs a session (`launch.Require` on the whole mux, after Hosts, SecurityHeaders, Recover; Hosts still answers 421 first); cookie `office-calculator-wui-<port>`; `POST /logout` behind Origins. The proxy drops the browser's Cookie and Authorization and presents the daemon's token in `Authorization` (read at each connection; `token` / OFFICE_CALCULATOR_WUI_TOKEN overrides the file). The link is printed at start only when stdout is a terminal; `office-calculator-wui link` prints one, `office-calculator-wui open` opens one through system-open by a 0600 page in the runtime folder (`office-calculator-wui-open.html`, no token on a command line); links signed with `<runtime>/office-calculator/office-calculator-wui.key`. No browser is opened at start (as commander).
+- GUI, TUI: unchanged on the socket (the default); with `--daemon ws://...` they present `--token` or office-calculatord.token's (`link.Token`).
+- The page (wui/web) is unchanged: it never held a token. When a session ends the page shows its connection status ("lost the daemon, retrying"); a reload shows the 401 text.
+- Tests: e2e TestOnlyTheUserComesIn (socket without a token admitted, with a wrong one refused; ws:// without or with a wrong token refused, the file's and a configured one admitted; the file 0600), TestTwoRenderersOneCalculator's web renderer presents the file's token; wui/internal/server TestTheSession (401 on every path and the WebSocket without a session, the daemon not reached; a link once, another key's refused; cookie name and flags; cross-origin WebSocket 403 with a session; the daemon gets `Authorization: Bearer <token>`, not the browser's, and no Cookie; cross-site logout 403, logout ends it), TestTheDaemonWantsItsToken (no or a wrong token: 401; the browser's Authorization never reaches the daemon); the older server tests sign in first; wui main_test.go (pageAddress, the link command's key, the open page 0600 and escaped). Mutations caught: Require taken out (7 failures), Cookie kept, Authorization not set, Authorization not dropped; daemon Local in place of LocalSockets.
+- Checks: vet linux, windows, darwin, freebsd; `go test -race` one package at a time (wui, wui/internal/server, internal/link, e2e, calcapi, daemon, internal/service, gui, tui).

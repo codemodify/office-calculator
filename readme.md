@@ -17,7 +17,21 @@ pressed in the terminal shows in the window and in the browser.
   does. It answers only to its own names and passes on only its own page's
   connection, so another site open in the browser cannot reach the
   daemon through it (`hosts` in office-calculator-wui.json adds names;
-  the same names go in office-calculatord.json's `wui.hosts`).
+  the same names go in office-calculatord.json's `wui.hosts`). The page
+  is for the person given its link: office-calculator-wui prints one when
+  started on a terminal, `office-calculator-wui link` prints a new one and
+  `office-calculator-wui open` opens one in the default browser. A link
+  is good once, for ten minutes; the browser exchanges it for a session
+  cookie (`office-calculator-wui-<port>`, HttpOnly, SameSite=Strict),
+  which ends after 12 hours unused, 7 days at most, or at `POST /logout`.
+- Only the user's own programs reach the daemon: its socket, which only
+  the user reaches, without a token; its WebSocket
+  (`ws://127.0.0.1:50110/clients`), which every user of the machine
+  reaches, with the token in `office-calculatord.token` beside the socket
+  (made when missing, only the user may read it) or one of `tokens` in
+  office-calculatord.json. office-calculator-wui presents it, never the
+  browser's cookie; the GUI and TUI do when given a ws:// address (or
+  `--token`).
 
 Each UI is a separate binary that renders what the daemon publishes, so
 a machine can run the daemon without any GUI toolkit.
@@ -63,8 +77,9 @@ tab; something half-typed stays in its tab until you come back.
 office-calculatord &              # the daemon; or install it as a user service (app-as-service)
 office-calculator-tui             # in a terminal
 office-calculator-gui             # in a window
-office-calculator-wui &           # then open http://127.0.0.1:50111/
-office-calculator-tui --daemon ws://127.0.0.1:50110/clients   # any UI, to a daemon elsewhere
+office-calculator-wui &           # then office-calculator-wui open (or the link it printed)
+office-calculator-tui --daemon ws://127.0.0.1:50110/clients   # over the WebSocket, with office-calculatord.token's token
+office-calculator-tui --daemon ws://calc.lan:50110/clients --token <one of its tokens>   # a daemon elsewhere
 ```
 
 The keys below are Simple's and Office's; each tab's keypad shows its own,
@@ -185,8 +200,9 @@ text, variables and line references; Financial has no keypad of its own
     `web/build.sh` into `internal/frontend`;
   - `internal/server` serves the page and passes its WebSocket on to the
     daemon;
-  - its configuration is `office-calculator-wui.json`, with `listen` and
-    `daemon`.
+  - its configuration is `office-calculator-wui.json`, with `listen`,
+    `daemon`, `hosts` and `token` (for a daemon whose token file is not
+    this user's).
 - [`e2e/`](e2e): the daemon run as a program, with two UIs' connections
   on one calculator and a restart.
 

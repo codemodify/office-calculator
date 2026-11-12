@@ -4,7 +4,12 @@
 // and serves them over goframework's application protocol: a Unix socket
 // for the programs on this machine, a WebSocket on the loopback interface
 // for the web UI's pages. A key pressed in one renderer shows in all of
-// them. Every client is let in: the daemon listens on this machine only.
+// them. Only the user's own programs come in: through the socket, which
+// only the user may reach (LocalSockets), and over the WebSocket, which
+// every user of the machine reaches, with a token: the one in
+// office-calculatord.token beside the socket, which only the user may read
+// (made when missing, goframework's transport.TokenFile; the renderers and
+// office-calculator-wui present it), or one of Config.Tokens.
 //
 // Its folders are the user's (goframework.io/vfs-source-disk's UserPlaces
 // for "office-calculator"): office-calculatord.json in the config folder
@@ -27,6 +32,7 @@ import (
 	"github.com/codemodify/office-calculator/internal/service"
 	app "goframework.io/app-as-service-w-plugins"
 	"goframework.io/app-spec/kit/clienthost"
+	"goframework.io/app-spec/protocol/transport"
 	config "goframework.io/config-json"
 	source "goframework.io/config-source-file"
 	logconfig "goframework.io/logging-config"
@@ -50,6 +56,10 @@ type Config struct {
 	// office-calculatord.sock in the runtime folder and
 	// ws://127.0.0.1:50110/clients.
 	Listen []string `json:"listen,omitempty"`
+	// Tokens are more tokens a ws:// or wss:// client may present, each
+	// with the name it comes in as ({"<a secret>": "laptop"}), beside the
+	// one in office-calculatord.token. The socket's clients need none.
+	Tokens map[string]string `json:"tokens,omitempty"`
 	// Origins are the web UI's pages' origins, which may open the
 	// WebSocket; by default those of WUI's address and names
 	// (httpserver.OriginsOf), the rule office-calculator-wui keeps too.
@@ -160,15 +170,25 @@ func main() {
 				return date, rates.Source, fetched, err
 			}
 			config := a.Config()
+			// the socket's clients come in without a token: only the user
+			// reaches it; a WebSocket's present the token the user's programs
+			// share (goframework R112)
+			token, err := transport.TokenFile(filepath.Join(places.Runtime, calcapi.TokenFile))
+			if err != nil {
+				return err
+			}
+			tokens := map[string]string{token: "owner"}
+			for each, name := range config.Tokens {
+				tokens[each] = name
+			}
 			clients = app.NewClients(app.ClientsConfig{
 				Listen:  config.Listen,
 				Origins: config.Origins,
 				// office-calculator-wui, on this machine, says where each
 				// browser is (R47)
-				Proxies: clienthost.Proxies{Trusted: []string{clienthost.Loopback}},
-				// everyone on this machine: the daemon listens on a socket of the
-				// user's and on the loopback interface
-				Local:        true,
+				Proxies:      clienthost.Proxies{Trusted: []string{clienthost.Loopback}},
+				LocalSockets: true,
+				Tokens:       tokens,
 				Connected:    func(*app.Client) { calculator.Connected(+1) },
 				Disconnected: func(*app.Client, error) { calculator.Connected(-1) },
 			}, app.Implement[calcapi.Calculator](calculator, calcapi.Version))

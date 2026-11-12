@@ -7,6 +7,19 @@
 // office-calculator-wui.json in the user's config folder for
 // "office-calculator" configures it (Config), the environment's
 // OFFICE_CALCULATOR_WUI_* override that.
+//
+// The page is for the person given its link: a launch link, good once, for
+// ten minutes, which the browser exchanges for a session
+// (goframework.io/networking-http-server's Launch). office-calculator-wui
+// prints one at start when its output is a terminal; while it runs,
+//
+//	office-calculator-wui link   prints a new one
+//	office-calculator-wui open   opens a new one in the default browser
+//
+// (the links are signed with the key in office-calculator-wui.key, in the
+// user's runtime folder, which only the user may read). It reaches
+// office-calculatord over its WebSocket with the token in
+// office-calculatord.token beside it.
 package main
 
 import (
@@ -16,17 +29,25 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/codemodify/office-calculator/calcapi"
 	"github.com/codemodify/office-calculator/wui/internal/frontend"
 	"github.com/codemodify/office-calculator/wui/internal/server"
 	app "goframework.io/app-as-service"
+	"goframework.io/app-spec/protocol/transport"
 	config "goframework.io/config-json"
 	source "goframework.io/config-source-file"
 	logconfig "goframework.io/logging-config"
 	httpserver "goframework.io/networking-http-server"
+	open "goframework.io/system-open"
 	disk "goframework.io/vfs-source-disk"
 )
+
+// KeyFile holds the key the launch links are signed with, in the runtime
+// folder.
+const KeyFile = "office-calculator-wui.key"
 
 // Version is office-calculator-wui's version; a release may set it with
 // -ldflags "-X main.Version=...".
@@ -43,6 +64,11 @@ type Config struct {
 	// beyond Listen's and, on the loopback interface, localhost's: any
 	// other is refused, as a site pointed at this machine would be.
 	Hosts []string `json:"hosts,omitempty"`
+	// Token is the token office-calculatord admits this server by, for a
+	// daemon whose office-calculatord.token is not in this user's runtime
+	// folder (one on another machine, a token of its tokens); by default
+	// that file's.
+	Token string `json:"token,omitempty"`
 }
 
 func main() {
@@ -59,6 +85,18 @@ func main() {
 	); err != nil {
 		fail(err)
 	}
+	token := func() (string, error) {
+		return transport.TokenFile(filepath.Join(places.Runtime, calcapi.TokenFile))
+	}
+	if settings.Token != "" {
+		token = func() (string, error) { return settings.Token, nil }
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "link" || os.Args[1] == "open") {
+		if err := giveLink(os.Args[1], places, settings); err != nil {
+			fail(err)
+		}
+		return
+	}
 
 	var listener net.Listener
 	var web *httpserver.Server
@@ -69,7 +107,12 @@ func main() {
 		Logging: logconfig.Config{Level: logconfig.Info},
 		Start: func(ctx context.Context, a *app.Context[Config]) error {
 			settings := a.Config()
-			handler, err := server.New(server.Config{Daemon: settings.Daemon, Page: frontend.Files, Log: a.Log.Warningf, Listen: settings.Listen, Hosts: settings.Hosts})
+			key, err := launchKey(places)
+			if err != nil {
+				return err
+			}
+			handler, err := server.New(server.Config{Daemon: settings.Daemon, Page: frontend.Files, Log: a.Log.Warningf,
+				Listen: settings.Listen, Hosts: settings.Hosts, Key: key, Token: token})
 			if err != nil {
 				return err
 			}
@@ -78,6 +121,17 @@ func main() {
 			}
 			web = &httpserver.Server{HTTP: &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}}
 			a.Log.Infof("serving the page at http://%s/, office-calculatord at %s", listener.Addr(), settings.Daemon)
+			// the link is printed where only the person sees it: a terminal,
+			// not a log or a service's journal
+			if info, err := os.Stdout.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+				link, err := handler.Link(pageAddress(listener.Addr().String()))
+				if err != nil {
+					return err
+				}
+				fmt.Printf("office-calculator-wui: open %s (good once, for ten minutes; office-calculator-wui link gives another)\n", link)
+			} else {
+				a.Log.Infof("for the page's link, run office-calculator-wui link (or office-calculator-wui open)")
+			}
 			return nil
 		},
 		Run: func(ctx context.Context, a *app.Context[Config]) error {
@@ -87,6 +141,73 @@ func main() {
 			return web.Shutdown(ctx)
 		},
 	})
+}
+
+// launchKey is the key the links are signed with: office-calculator-wui.key's,
+// made when missing, only the user may read it.
+func launchKey(places disk.Places) ([]byte, error) {
+	text, err := transport.TokenFile(filepath.Join(places.Runtime, KeyFile))
+	if err != nil {
+		return nil, err
+	}
+	return []byte(text), nil
+}
+
+// giveLink prints a new launch link ("link"), or opens it in the default
+// browser ("open") through a page in the runtime folder that sends the
+// browser on, so that the link is never on a command line other users of
+// the machine may read (xdg-open's, the browser's).
+func giveLink(how string, places disk.Places, settings Config) error {
+	key, err := launchKey(places)
+	if err != nil {
+		return err
+	}
+	link, err := httpserver.LaunchLink(key, pageAddress(settings.Listen))
+	if err != nil {
+		return err
+	}
+	if how == "link" {
+		fmt.Println(link)
+		return nil
+	}
+	page, err := writeOpenPage(places.Runtime, link)
+	if err != nil {
+		return err
+	}
+	return open.File(page)
+}
+
+// writeOpenPage writes office-calculator-wui-open.html in folder, only the
+// user may read it, a page refreshing to link at once, and returns its
+// path.
+func writeOpenPage(folder, link string) (string, error) {
+	page := filepath.Join(folder, "office-calculator-wui-open.html")
+	escaped := strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;").Replace(link)
+	content := "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer><meta http-equiv=refresh content=\"0;url=" + escaped + "\"><title>office-calculator</title><a href=\"" + escaped + "\">office-calculator</a>\n"
+	os.Remove(page)
+	file, err := os.OpenFile(page, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	if _, err := file.WriteString(content); err != nil {
+		file.Close()
+		return "", err
+	}
+	return page, file.Close()
+}
+
+// pageAddress is the page's address for a link, from where the server
+// listens: an address of every interface (0.0.0.0, ::, none) is reached at
+// 127.0.0.1.
+func pageAddress(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "http://" + listen + "/"
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/"
 }
 
 func fail(err error) {

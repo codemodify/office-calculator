@@ -32,6 +32,7 @@ var Version = "0.0.1"
 
 type flags struct {
 	Daemon   string `flagName:"daemon" flagDescription:"office-calculatord's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
+	Token    string `flagName:"token" flagDescription:"the token office-calculatord admits a ws:// renderer by; by default the one in office-calculatord.token in the user's runtime folder"`
 	Headless bool   `flagName:"headless" flagDescription:"Paint the window offscreen, write office-calculator-gui.png into the current folder and exit"`
 }
 
@@ -65,6 +66,13 @@ func run(given *flags) error {
 			return err
 		}
 	}
+	// the socket needs no token (only the user reaches it); a WebSocket,
+	// which every user of the machine reaches, the one the user's programs
+	// share (office-calculatord.token), unless one is given
+	token, err := link.Token(address, given.Token)
+	if err != nil {
+		return err
+	}
 	ctx, quit := context.WithCancel(context.Background())
 	defer quit()
 
@@ -77,7 +85,7 @@ func run(given *flags) error {
 	}
 	view := newView(window)
 	view.calculator = link.Start(ctx, link.Options{
-		Address: address, Name: "desktop", Version: Version,
+		Address: address, Name: "desktop", Version: Version, Token: token,
 		State:     func(state calcapi.State) { application.Post(func() { view.show(state) }) },
 		Connected: func(connected bool) { application.Post(func() { view.connected(connected) }) },
 		Status:    func(text string, problem bool) { application.Post(func() { view.screen.setLink(text, problem) }) },

@@ -4,7 +4,9 @@ package e2e
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,6 +29,17 @@ func daemon(t *testing.T, binary string, places *apptest.Places, port string) (s
 	return socket, websocket, process
 }
 
+// readToken reads office-calculatord.token, which the daemon made in the
+// test's runtime folder: the token its WebSocket's clients present.
+func readToken(t *testing.T, places *apptest.Places) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(places.Runtime, "office-calculator", calcapi.TokenFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(data))
+}
+
 // renderer is a renderer's side: the calculator's API and the last state
 // the daemon told it.
 type renderer struct {
@@ -35,10 +48,10 @@ type renderer struct {
 	state      calcapi.State
 }
 
-func connect(t *testing.T, ctx context.Context, address, name string) *renderer {
+func connect(t *testing.T, ctx context.Context, address, token, name string) *renderer {
 	made := &renderer{}
 	made.calculator = link.Start(ctx, link.Options{
-		Address: address, Name: name, Version: "test",
+		Address: address, Name: name, Version: "test", Token: token,
 		State: func(state calcapi.State) {
 			made.lock.Lock()
 			made.state = state
@@ -74,8 +87,8 @@ func TestTwoRenderersOneCalculator(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	terminal := connect(t, ctx, socket, "terminal") // as the TUI and the GUI dial it
-	web := connect(t, ctx, websocket, "web")        // as the web UI's server passes the page on
+	terminal := connect(t, ctx, socket, "", "terminal")            // as the TUI and the GUI dial it: no token
+	web := connect(t, ctx, websocket, readToken(t, places), "web") // as the web UI's server passes the page on
 	terminal.wait(t, "two renderers", func(s calcapi.State) bool { return s.Clients == 2 })
 
 	// a tab chosen in one shows in the other

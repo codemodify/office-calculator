@@ -47,6 +47,7 @@ func TestOnlyThePagesOriginReachesTheDaemon(t *testing.T) {
 	page.Config.Handler = handler
 	page.Start()
 	defer page.Close()
+	session := signInTo(t, handler, address)
 
 	for _, c := range []struct {
 		name, origin string
@@ -60,7 +61,7 @@ func TestOnlyThePagesOriginReachesTheDaemon(t *testing.T) {
 		{"a sandboxed page", "null", http.StatusForbidden},
 		{"a program, no Origin", "", http.StatusSwitchingProtocols},
 	} {
-		header := http.Header{}
+		header := sessionHeader(session)
 		if c.origin != "" {
 			header.Set("Origin", c.origin)
 		}
@@ -109,9 +110,11 @@ func TestTheDaemonChecksTheOriginToo(t *testing.T) {
 	page.Config.Handler = handler
 	page.Start()
 	defer page.Close()
+	header := sessionHeader(signInTo(t, handler, address))
+	header.Set("Origin", "http://calc.lan:"+port)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err = ws.Dial(ctx, "ws://"+address+"/clients", ws.Header(http.Header{"Origin": {"http://calc.lan:" + port}}), ws.Subprotocols(plugin.Subprotocol))
+	_, err = ws.Dial(ctx, "ws://"+address+"/clients", ws.Header(header), ws.Subprotocols(plugin.Subprotocol))
 	var refusal *ws.HandshakeError
 	if !errors.As(err, &refusal) || refusal.Status != http.StatusForbidden {
 		t.Errorf("a page of a name the daemon does not list: %v, want a 403", err)

@@ -21,118 +21,87 @@ Starting point (from the code as it is now):
 
 ## Screenshots
 
-Reference screenshots of the apps and modes discussed below. Sources and
-licences are in [screenshots/sources.md](screenshots/sources.md). Some
-images are non-free and are kept for internal reference only.
+The reference screenshots of the apps and modes discussed below were
+removed from the repository and its history on 2026-11-13; the captions
+below say what each showed. Their sources and licences are listed in
+docs/screenshots/sources.md as of commit b20be12.
 
 ### Simple / Basic
 
-![Windows Standard](screenshots/windows-standard.png)
 *Windows 11 Calculator, Standard mode.*
 
-![macOS Basic](screenshots/macos-basic.png)
 *macOS Calculator, Basic mode (pre-2024 design).*
 
-![GNOME Basic](screenshots/gnome-basic.png)
 *GNOME Calculator, Basic mode (Catalan UI).*
 
-![GNOME 47](screenshots/gnome-47.png)
 *GNOME Calculator 47, Basic mode in the current design.*
 
-![KCalc Simple](screenshots/kcalc-simple.png)
 *KCalc, Simple mode.*
 
-![Android Basic](screenshots/android-basic.jpg)
 *Google Calculator on Android: basic keypad with a live result preview.*
 
 ### Scientific
 
-![Windows Scientific](screenshots/windows-scientific.png)
 *Windows 11 Calculator, Scientific mode (German UI).*
 
-![macOS Scientific](screenshots/macos-scientific.png)
 *macOS 15+ Calculator, Scientific mode.*
 
-![GNOME Advanced](screenshots/gnome-advanced.png)
 *GNOME Calculator, Advanced mode.*
 
-![KCalc Science](screenshots/kcalc-science.png)
 *KCalc, Science mode.*
 
-![KCalc Statistic](screenshots/kcalc-statistic.png)
 *KCalc, Statistic mode.*
 
-![Qalculate!](screenshots/qalculate-gtk.png)
 *Qalculate! (GTK): one expression line, with keypad, history and conversion as panels rather than modes.*
 
-![SpeedCrunch](screenshots/speedcrunch.png)
 *SpeedCrunch: expression sessions, keypad, formula book, constants and bitfield docks.*
 
-![iOS Scientific](screenshots/ios-scientific.jpg)
 *iOS Calculator, Scientific mode.*
 
-![Android Scientific](screenshots/android-scientific.jpg)
 *Google Calculator on Android with the scientific panel open.*
 
-![Windows Graphing](screenshots/windows-graphing.png)
 *Windows 11 Calculator, Graphing mode.*
 
 ### Programmer
 
-![Windows Programmer](screenshots/windows-programmer.png)
 *Windows 11 Calculator, Programmer mode (German UI, maximised).*
 
-![GNOME Programming](screenshots/gnome-programming.png)
 *GNOME Calculator, Programming mode.*
 
-![KCalc Numeral System](screenshots/kcalc-numeral-system.png)
 *KCalc, Numeral System mode.*
 
 ### Financial
 
-![GNOME Financial](screenshots/gnome-financial.png)
 *GNOME Calculator, Financial mode.*
 
-![HP 12C](screenshots/hp-12c.jpg)
 *HP-12C: one keypad with TVM keys (n, i, PV, PMT, FV) and shifted worksheets.*
 
-![TI BA II Plus](screenshots/ti-ba-ii-plus.jpg)
 *TI BA II Plus: TVM row plus `2nd` worksheets (CF, NPV, IRR, AMORT, DATE, ...).*
 
 ### Date & converters
 
-![Windows Date calculation](screenshots/windows-date.jpg)
 *Windows 11 Calculator, Date calculation (difference between dates).*
 
-![Windows Currency converter](screenshots/windows-converter-currency.jpg)
 *Windows 11 Calculator, Currency converter: two value fields, two unit pickers and a small number pad.*
 
-![iOS conversion](screenshots/ios-conversion.jpg)
 *iOS Calculator: conversion as a toggle on top of the Basic keypad.*
 
 ### Notepad
 
-![Soulver](screenshots/soulver-mac.webp)
 *Soulver 3: a notepad where each line is calculated (units, dates, percentages).*
 
-![Numi](screenshots/numi-demo.png)
 *Numi: notepad calculator with units, currency and dates.*
 
-![macOS Math Notes](screenshots/macos-math-notes.jpg)
 *macOS Sequoia Math Notes, opened from Calculator.*
 
-![iOS Math Notes](screenshots/ios-math-notes.jpg)
 *iOS 18 Math Notes: variables and inline results.*
 
 ### Office desk
 
-![Sharp EL-1750P](screenshots/sharp-el-1750p.jpg)
 *Sharp EL-1750P printing calculator: TAX+/TAX−, MU, decimal (F 3 2 0 A) and rounding (5/4) switches.*
 
-![Casio JS-20WK](screenshots/casio-js-20wk.jpg)
 *Casio JS-20WK desk calculator: GT, tax-in/tax-out keys, rounding and decimal switches.*
 
-![Casio MS-300M](screenshots/casio-ms-300m.jpg)
 *Casio MS-300M: COST/SELL/MAR margin keys, exchange rate and time (H/M/S).*
 
 ---

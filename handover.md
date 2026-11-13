@@ -266,8 +266,6 @@ into the ledger.
   comparison says we lack.
 - **A keypad for Financial** (N, I/Y, PV, PMT, FV, as the HP 12C).
   Today it has only a form.
-- **Before a public release,** remove the 12 non-free "reference only"
-  images in docs/screenshots/ (listed in docs/screenshots/sources.md).
 - **Adopt framework fixes** as the ledger's rows for this app land.
 - The release list is in ../release-gaps.md (office-calculator's "must"
   rows): first run (F1), undo/redo in the daemon, one key table, a
@@ -277,8 +275,8 @@ into the ledger.
 
 - docs/calculators-research.md: today's calculators, what they allow and
   how they look.
-- docs/modes-research.md: which specialised tabs make sense, with
-  screenshots in docs/screenshots/.
+- docs/modes-research.md: which specialised tabs make sense (its
+  screenshots left the repository and its history on 2026-11-13).
 - The readme's "# compared" table came out of both.
 
 ## R93 adopted, 2026-11-12 (goframework app-spec fcff154, app-plugin 0d0a3ed)
@@ -316,3 +314,21 @@ into the ledger.
   Enter = 42, Alt+T the tape, Alt+A the tabs, a key clicked, POST /logout then the
   page refused; no console error, no CSP violation. The page has no logout control
   (POST /logout from the page): whether it should have one is the owner's.
+
+## History rewrite, 2026-11-13 (the owner: "Yes, now, with backups")
+- **Removed from every commit** (all branches and refs, git-filter-repo
+  `--invert-paths`): the 32 research screenshots in docs/screenshots/ (every image docs/screenshots/sources.md listed: the 12 non-free "reference only" ones and the 20 freely licensed ones).
+- **Backup** of the whole history before it: `/tmp/claude-1000/-home-user-go-src-github-com-codemodify/7b809a20-a0ed-4fba-a142-31a73b50fbf4/scratchpad/history-backup/office-calculator.bundle`
+  (`git bundle create --all`, verified with `git bundle verify` and a
+  mirror clone's fsck; checksums in bundles.sha256; the refs before in
+  office-calculator-refs-before.txt). `git clone office-calculator.bundle` restores it.
+  The folder is under /tmp: copy it somewhere kept before tmp cleaning.
+- **Every commit ID changed** (dev was b11c9fc, is 3d42e71 before this
+  section's commit). Commit IDs quoted above this section, in
+  suite-handover.md and in goframework.io's app-requests.md predate the
+  rewrite: translate them with `/tmp/claude-1000/-home-user-go-src-github-com-codemodify/7b809a20-a0ed-4fba-a142-31a73b50fbf4/scratchpad/history-backup/office-calculator-commit-map.txt`
+  (old new, one commit a line; filter-repo's own map).
+- origin re-added with its URL as it was; the remote-tracking refs are
+  gone (filter-repo drops them).
+- .git: 5.3 MB -> 0.4 MB (after `git gc --prune=now`).
+- This section's commit also: docs/screenshots/sources.md is a short note (its table is in b20be12), docs/modes-research.md keeps its captions without the images. Checked: `git log --all -- <path>` empty for every removed path, no object of theirs reachable; go build and go vet on linux, windows, darwin, freebsd pass (only documents were removed; no Go file names them).

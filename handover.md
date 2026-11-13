@@ -275,8 +275,9 @@ into the ledger.
 
 - docs/calculators-research.md: today's calculators, what they allow and
   how they look.
-- docs/modes-research.md: which specialised tabs make sense (its
-  screenshots left the repository and its history on 2026-11-13).
+- docs/modes-research.md: which specialised tabs make sense, with the 20
+  freely licensed Commons screenshots (the 12 non-free ones left the
+  repository and its history on 2026-11-13; the 20 came back after it).
 - The readme's "# compared" table came out of both.
 
 ## R93 adopted, 2026-11-12 (goframework app-spec fcff154, app-plugin 0d0a3ed)
@@ -323,6 +324,7 @@ into the ledger.
   mirror clone's fsck; checksums in bundles.sha256; the refs before in
   office-calculator-refs-before.txt). `git clone office-calculator.bundle` restores it.
   The folder is under /tmp: copy it somewhere kept before tmp cleaning.
+  A kept copy (same checksums, with the commit map): ~/history-backup-2026-11-13/.
 - **Every commit ID changed** (dev was b11c9fc, is 3d42e71 before this
   section's commit). Commit IDs quoted above this section, in
   suite-handover.md and in goframework.io's app-requests.md predate the
@@ -331,4 +333,14 @@ into the ledger.
 - origin re-added with its URL as it was; the remote-tracking refs are
   gone (filter-repo drops them).
 - .git: 5.3 MB -> 0.4 MB (after `git gc --prune=now`).
-- This section's commit also: docs/screenshots/sources.md is a short note (its table is in b20be12), docs/modes-research.md keeps its captions without the images. Checked: `git log --all -- <path>` empty for every removed path, no object of theirs reachable; go build and go vet on linux, windows, darwin, freebsd pass (only documents were removed; no Go file names them).
+- **The 20 freely licensed images restored** (the owner, after the rewrite):
+  the Commons screenshots (MIT, public domain, GPL, CC0, CC BY-SA) are back
+  in docs/screenshots/ under their old names, byte for byte from the bundle's
+  old dev (b11c9fc, `git hash-object` equal to its blobs); sources.md lists
+  exactly those 20 with source, licence and author, plus the licence texts'
+  links; modes-research.md's captions show them again where they were. The
+  12 non-free ones (Microsoft Store, App Store, Google Play, Apple Newsroom,
+  en.wikipedia fair use, speedcrunch.org, soulver.app, numi.app) stay out:
+  no file, no row, no link (checked by name). They come back as new
+  objects in a new commit; the history before it still has none of the 32.
+- The rewrite section's own commit: docs/screenshots/sources.md is a short note (its table is in b20be12), docs/modes-research.md keeps its captions without the images. Checked: `git log --all -- <path>` empty for every removed path, no object of theirs reachable; go build and go vet on linux, windows, darwin, freebsd pass (only documents were removed; no Go file names them).

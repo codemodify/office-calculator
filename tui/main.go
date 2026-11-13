@@ -8,8 +8,10 @@
 // The tabs are the daemon's (calcapi.Mode): Alt+1 to Alt+9 show one,
 // Ctrl+Left and Ctrl+Right (or Ctrl+Page Up and Ctrl+Page Down) the one
 // before and after, a click on its title too. It starts basic, Simple
-// alone and no tab bar; Ctrl+A shows every tab (Advanced) or Simple's
-// alone again, in every renderer. The keys are the tab's
+// alone and no tab bar; the "Advanced" box on the bottom line shows every
+// tab or Simple's alone again, and "Show tape" the tape, in every renderer
+// (a click, or Tab to the box and Space; neither has a key of its own).
+// The keys are the tab's
 // keypad's (calcapi.Keypad): the digits and operators as typed, Enter for
 // =, Backspace, Escape for AC, Delete for CE, Ctrl+R, Ctrl+P, Ctrl+Q,
 // Ctrl+L for the memory, and the tab's own; text pasted is typed in. A
@@ -124,6 +126,8 @@ type view struct {
 
 	tips     *widgets.Tooltips
 	hints    *widgets.KeyHints
+	showTape *widgets.Checkbox // Settings.Tape
+	advanced *widgets.Checkbox // Settings.Advanced
 	tabs     *widgets.Tabs
 	choosing bool // the tabs are being set to the daemon's, not chosen
 	display  *display
@@ -181,14 +185,18 @@ func (thisRef *view) build() ui.Widget {
 	thisRef.app.Bind("app.redraw", "f5") // Ctrl+L is MC, as in Windows Calculator
 	thisRef.app.AddCommand(ui.Command{Name: "mode.next", Title: "Next tab", Keys: []string{"ctrl+right", "ctrl+pagedown"}, Run: func() { thisRef.stepMode(+1) }})
 	thisRef.app.AddCommand(ui.Command{Name: "mode.previous", Title: "Tab before", Keys: []string{"ctrl+left", "ctrl+pageup"}, Run: func() { thisRef.stepMode(-1) }})
-	// the tape shows when asked for, in every renderer (Settings.Tape)
-	thisRef.app.AddCommand(ui.Command{Name: "view.tape", Title: "Tape", Keys: []string{"ctrl+t"}, Run: func() {
-		thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = !settings.Tape })
-	}})
-	// every tab, or Simple's alone, in every renderer (Settings.Advanced)
-	thisRef.app.AddCommand(ui.Command{Name: "view.advanced", Title: "Advanced", Keys: []string{"ctrl+a"}, Run: func() {
-		thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = !settings.Advanced })
-	}})
+	// the tape shows when asked for, in every renderer (Settings.Tape), and
+	// every tab or Simple's alone (Settings.Advanced): boxes on the bottom
+	// line, as the window's, with no key of their own (the owner,
+	// 2026-11-13); the focus goes back to the keys once one is turned
+	thisRef.showTape = widgets.NewCheckbox("Show tape", false, func(on bool) {
+		thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = on })
+		thisRef.display.Focus()
+	})
+	thisRef.advanced = widgets.NewCheckbox("Advanced", false, func(on bool) {
+		thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = on })
+		thisRef.display.Focus()
+	})
 	thisRef.app.AddCommand(ui.Command{Name: "tape.clear", Title: "Clear tape", Keys: []string{"ctrl+k"}, Run: func() {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.ClearTape(ctx); return err })
 	}})
@@ -203,7 +211,9 @@ func (thisRef *view) build() ui.Widget {
 	// connection stands ("connecting…"), as the GUI and the page do
 	body := ui.Row(thisRef.frame, thisRef.side)
 	body.SetHeight(ui.Fill(1))
-	root := ui.Column(thisRef.tabs, body, thisRef.hints)
+	bottom := ui.Row(thisRef.showTape, thisRef.advanced, thisRef.hints)
+	bottom.SetGap(2)
+	root := ui.Column(thisRef.tabs, body, bottom)
 	thisRef.display.Focus()
 	return root
 }
@@ -282,9 +292,9 @@ func (thisRef *view) showModes(ids []string) {
 	thisRef.tabs.SetHidden(len(modes) < 2)
 	// the tabs' and Office's tax rate's keys, while they are shown
 	if len(modes) < 2 {
-		thisRef.hints.SetCommands("view.tape", "view.advanced", "value.copy", "tape.clear", "settings.grouping", "app.quit")
+		thisRef.hints.SetCommands("value.copy", "tape.clear", "settings.grouping", "app.quit")
 	} else {
-		thisRef.hints.SetCommands("mode.next", "view.tape", "view.advanced", "value.copy", "tape.clear", "settings.tax", "settings.grouping", "app.quit")
+		thisRef.hints.SetCommands("mode.next", "value.copy", "tape.clear", "settings.tax", "settings.grouping", "app.quit")
 	}
 }
 
@@ -553,6 +563,8 @@ func (thisRef *view) show(state calcapi.State) {
 	thisRef.panel.set(state.Panel, thisRef.modeTitle(state.Mode))
 	thisRef.showModes(state.Modes)
 	thisRef.showMode(state.Mode)
+	thisRef.showTape.SetChecked(state.Settings.Tape)
+	thisRef.advanced.SetChecked(state.Settings.Advanced)
 	if thisRef.tapeBox.Hidden() == state.Settings.Tape {
 		thisRef.tapeBox.SetHidden(!state.Settings.Tape)
 	}

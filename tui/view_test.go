@@ -65,14 +65,22 @@ func screenshot(t *testing.T, driver *uitest.Driver, name string) {
 	}
 }
 
-// showTape asks for the tape, hidden until then.
+// showTape asks for the tape, hidden until then, with a click on the
+// "Show tape" box.
 func showTape(t *testing.T, driver *uitest.Driver, thisRef *view) {
 	t.Helper()
 	if !thisRef.tapeBox.Hidden() || strings.Contains(driver.Screen(), "─ Tape ─") {
 		t.Fatalf("the tape is shown before it was asked for:\n%s", driver.Screen())
 	}
-	driver.Press("ctrl+t")
-	driver.Wait(func() bool { return thisRef.state.Settings.Tape && !thisRef.tapeBox.Hidden() })
+	click(driver, thisRef.showTape)
+	driver.Wait(func() bool { return thisRef.state.Settings.Tape && !thisRef.tapeBox.Hidden() && thisRef.showTape.Checked() })
+}
+
+// click clicks a widget where it is on the screen.
+func click(driver *uitest.Driver, widget ui.Widget) {
+	driver.Settle()
+	at := ui.NodeOf(widget).Bounds()
+	driver.Click(at.X+1, at.Y)
 }
 
 // TestNothingOfItsOwnBeforeTheDaemon: until the daemon answers, the TUI
@@ -524,16 +532,19 @@ func TestConnectionStatus(t *testing.T) {
 }
 
 // The terminal starts basic: Simple's keypad, no tab bar, Alt+2 doing
-// nothing; Ctrl+A (its hint shown) shows every tab, and again goes back to
-// Simple, the bar hidden.
+// nothing; the Advanced box on the bottom line shows every tab, and again
+// goes back to Simple, the bar hidden. Ctrl+A and Ctrl+T are no longer the
+// boxes' keys (the owner, 2026-11-13): they do nothing, and no hint names
+// them; Tab reaches a box, Space turns it, and the keys are typed again.
 func TestAdvancedToggle(t *testing.T) {
 	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
 	screen := driver.Screen()
 	if len(thisRef.modes) != 1 || thisRef.tabs.Len() != 1 || !thisRef.tabs.Hidden() || strings.Contains(screen, "2 Office") {
 		t.Fatalf("the tab bar while basic (%d tabs):\n%s", thisRef.tabs.Len(), screen)
 	}
-	if !strings.Contains(screen, "^A Advanced") || strings.Contains(screen, "Next tab") || strings.Contains(screen, "Tax rate") {
-		t.Fatalf("the hints while basic:\n%s", screen)
+	if !strings.Contains(screen, "[ ] Show tape") || !strings.Contains(screen, "[ ] Advanced") || strings.Contains(screen, "^A") || strings.Contains(screen, "^T") ||
+		strings.Contains(screen, "Next tab") || strings.Contains(screen, "Tax rate") {
+		t.Fatalf("the bottom line while basic:\n%s", screen)
 	}
 	if _, ok := thisRef.buttons[calcapi.KeyEquals]; !ok {
 		t.Fatalf("Simple's keypad is not shown:\n%s", screen)
@@ -545,24 +556,53 @@ func TestAdvancedToggle(t *testing.T) {
 	if thisRef.state.Mode != calcapi.ModeSimple {
 		t.Fatalf("Alt+2 while basic showed %s", thisRef.state.Mode)
 	}
+	// the keys that were the boxes' do nothing now
+	driver.Press("ctrl+a", "ctrl+t")
+	driver.Type("2")
+	driver.Wait(func() bool { return thisRef.state.Display == "72" })
+	if thisRef.state.Settings.Advanced || thisRef.state.Settings.Tape || thisRef.tabs.Len() != 1 || !thisRef.tapeBox.Hidden() {
+		t.Fatalf("Ctrl+A or Ctrl+T still turns a box: advanced %v, tape %v", thisRef.state.Settings.Advanced, thisRef.state.Settings.Tape)
+	}
 
-	driver.Press("ctrl+a")
+	click(driver, thisRef.advanced)
 	driver.Wait(func() bool {
-		return thisRef.state.Settings.Advanced && thisRef.tabs.Len() == 9 && !thisRef.tabs.Hidden()
+		return thisRef.state.Settings.Advanced && thisRef.tabs.Len() == 9 && !thisRef.tabs.Hidden() && thisRef.advanced.Checked()
 	})
 	driver.Wait(func() bool {
-		return strings.Contains(driver.Screen(), "2 Office") && strings.Contains(driver.Screen(), "Next tab")
+		return strings.Contains(driver.Screen(), "2 Office") && strings.Contains(driver.Screen(), "Next tab") && strings.Contains(driver.Screen(), "[x] Advanced")
 	})
 	if thisRef.tabs.Selected() != 0 {
 		t.Fatalf("the bar shows tab %d", thisRef.tabs.Selected())
+	}
+	if !thisRef.display.Focused() {
+		t.Fatal("the focus stayed on the box: the keys would not be typed")
 	}
 	driver.Press("alt+7")
 	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeProgrammer && thisRef.tabs.Selected() == 6 })
 	screenshot(t, driver, "tui-advanced.txt")
 
-	driver.Press("ctrl+a")
+	// with the keyboard: Tab to the box, Space
+	thisRef.advanced.Focus()
+	driver.Press("space")
 	driver.Wait(func() bool {
 		return !thisRef.state.Settings.Advanced && thisRef.mode.ID == calcapi.ModeSimple && thisRef.tabs.Len() == 1 && thisRef.tabs.Hidden()
 	})
-	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "2 Office") })
+	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "2 Office") && thisRef.display.Focused() })
+}
+
+// TestTabReachesTheBoxes: the boxes have no key, so Tab reaches them from
+// the keys, and Space turns one.
+func TestTabReachesTheBoxes(t *testing.T) {
+	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
+	for range 6 {
+		if thisRef.showTape.Focused() {
+			break
+		}
+		driver.Press("tab")
+	}
+	if !thisRef.showTape.Focused() {
+		t.Fatal("Tab does not reach the Show tape box")
+	}
+	driver.Press("space")
+	driver.Wait(func() bool { return thisRef.state.Settings.Tape && !thisRef.tapeBox.Hidden() && thisRef.display.Focused() })
 }

@@ -183,20 +183,9 @@ document.addEventListener("keydown", (event) => {
 		}
 		return;
 	}
-	// Alt+T shows or hides the tape (a page cannot have Ctrl+T, the browser's)
-	if (event.altKey && !event.ctrlKey && event.code === "KeyT") {
-		event.preventDefault();
-		setting((s) => (s.tape = !s.tape));
-		return;
-	}
-	// Alt+A shows every tab, or Simple's alone (Ctrl+A in the other UIs is
-	// the page's select all)
-	if (event.altKey && !event.ctrlKey && event.code === "KeyA") {
-		event.preventDefault();
-		setting((s) => (s.advanced = !s.advanced));
-		return;
-	}
-	// typing in a field goes to the field (Escape there leaves it: panel.ts)
+	// typing in a field goes to the field (Escape there leaves it: panel.ts);
+	// Alt with a letter goes on to the browser (the tape and Advanced have
+	// no key, only their boxes: the owner, 2026-11-13)
 	if (isField(event.target) || event.altKey) return;
 	// Enter and Space press a focused button of the panel or another tab;
 	// on the tab shown, Enter is the keypad's

@@ -376,25 +376,48 @@ func TestFieldReturn(t *testing.T) {
 	}
 }
 
-// The tape is hidden until asked for: Ctrl+T shows it, in every renderer
-// (Settings.Tape), and again hides it.
+// The tape is hidden until asked for: the "Show tape" box shows it, in
+// every renderer (Settings.Tape), and again hides it. Ctrl+T is no longer
+// its key (the owner, 2026-11-13): it does nothing, nor presses a key of
+// Science's (t is tan there).
 func TestTapeToggle(t *testing.T) {
 	application, window, thisRef := start(t)
 	if thisRef.state.Settings.Tape || strings.Contains(thisRef.built, "true/") && strings.HasSuffix(thisRef.built, "true") {
 		t.Fatalf("the tape is shown before it was asked for: %q", thisRef.built)
 	}
 	frame(t, application, window, "gui-tape-hidden.png")
-	thisRef.key(widget.KeyEvent{Key: platform.KeyT, Rune: 't', Mods: platform.ModCtrl})
+	if !window.ClickComponent(thisRef.showTape) {
+		t.Fatal("no Show tape box to click")
+	}
 	wait(t, application, func() bool {
 		return thisRef.state.Settings.Tape && strings.HasSuffix(thisRef.built, "true") && thisRef.showTape.Checked
 	})
 	frame(t, application, window, "gui-tape-shown.png")
-	thisRef.key(widget.KeyEvent{Key: platform.KeyT, Rune: 't', Mods: platform.ModCtrl})
+	window.ClickComponent(thisRef.showTape)
 	wait(t, application, func() bool { return !thisRef.state.Settings.Tape && strings.HasSuffix(thisRef.built, "false") })
+
+	alt(thisRef, 5) // Science: t is tan
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeScience })
+	typeText(thisRef, "2")
+	wait(t, application, func() bool { return thisRef.state.Display == "2" })
+	before := thisRef.state.Expression
+	thisRef.window.RequestFocus(nil)
+	window.Press(platform.KeyT, platform.ModCtrl)
+	if thisRef.key(widget.KeyEvent{Key: platform.KeyT, Rune: 't', Mods: platform.ModCtrl}) {
+		t.Fatal("Ctrl+T is still taken")
+	}
+	for range 20 {
+		application.PumpOnce()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if thisRef.state.Settings.Tape || thisRef.state.Expression != before || thisRef.state.Display != "2" {
+		t.Fatalf("Ctrl+T did something: tape %v, %q, %q", thisRef.state.Settings.Tape, thisRef.state.Expression, thisRef.state.Display)
+	}
 }
 
-// The window starts basic: Simple's keypad, no tab bar; Ctrl+A or the
-// Advanced box shows every tab, and back to basic shows Simple again.
+// The window starts basic: Simple's keypad, no tab bar; the Advanced box
+// shows every tab, and back to basic shows Simple again. Ctrl+A is no
+// longer its key (the owner, 2026-11-13): it does nothing.
 func TestAdvancedToggle(t *testing.T) {
 	application, window, thisRef := startAs(t, false)
 	if thisRef.state.Mode != calcapi.ModeSimple || thisRef.mode.ID != calcapi.ModeSimple || len(thisRef.modes) != 1 {
@@ -412,7 +435,22 @@ func TestAdvancedToggle(t *testing.T) {
 	}
 	frame(t, application, window, "gui-basic.png")
 
-	thisRef.key(widget.KeyEvent{Key: platform.KeyA, Rune: 'a', Mods: platform.ModCtrl})
+	thisRef.window.RequestFocus(nil)
+	window.Press(platform.KeyA, platform.ModCtrl)
+	if thisRef.key(widget.KeyEvent{Key: platform.KeyA, Rune: 'a', Mods: platform.ModCtrl}) {
+		t.Fatal("Ctrl+A is still taken")
+	}
+	for range 20 {
+		application.PumpOnce()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if thisRef.state.Settings.Advanced || len(thisRef.modes) != 1 {
+		t.Fatal("Ctrl+A showed every tab")
+	}
+
+	if !window.ClickComponent(thisRef.advanced) {
+		t.Fatal("no Advanced box to click")
+	}
 	wait(t, application, func() bool {
 		return thisRef.state.Settings.Advanced && len(thisRef.modes) == 9 && thisRef.tabs.Visible() && thisRef.advanced.Checked && thisRef.taxRow.Visible()
 	})

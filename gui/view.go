@@ -182,10 +182,11 @@ func (thisRef *view) build() widget.Component {
 		thisRef.window.RequestFocus(nil) // back to typing numbers
 	}
 	taxBox := widgets.NewWidthBox(70, thisRef.taxRate)
-	// the tape shows when asked for, in every renderer (Settings.Tape; Ctrl+T)
+	// the tape shows when asked for, in every renderer (Settings.Tape): this
+	// box, no key (the owner, 2026-11-13)
 	thisRef.showTape = widgets.NewCheckbox("Show tape", false, nil)
 	thisRef.showTape.OnInput = func(on bool) { thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = on }) }
-	// every tab, or Simple's alone (Settings.Advanced; Ctrl+A), in every
+	// every tab, or Simple's alone (Settings.Advanced: this box, no key), in every
 	// renderer, until the daemon stops
 	thisRef.advanced = widgets.NewCheckbox("Advanced", false, nil)
 	thisRef.advanced.OnInput = func(on bool) { thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = on }) }
@@ -417,9 +418,10 @@ func (thisRef *view) entryTag(line calcapi.Entry) string {
 
 // key is a key pressed that nothing in the window took: a tab's keys
 // (Alt with a digit, Ctrl+Alt with one) show it, Ctrl+Tab and
-// Ctrl+Shift+Tab the next and the previous; Ctrl+T shows or hides the
-// tape, Ctrl+A every tab (Advanced), Ctrl+C copies the value, Ctrl+V types the clipboard's text; the
-// rest are the tab's keypad's, as calcapi.Key.Keys writes them.
+// Ctrl+Shift+Tab the next and the previous; Ctrl+C copies the value,
+// Ctrl+V types the clipboard's text; the rest are the tab's keypad's, as
+// calcapi.Key.Keys writes them. The tape and Advanced have no key, only
+// their boxes (the owner, 2026-11-13).
 func (thisRef *view) key(e widget.KeyEvent) bool {
 	for _, mode := range thisRef.modes {
 		if slices.ContainsFunc(mode.Keys, e.Matches) {
@@ -432,10 +434,6 @@ func (thisRef *view) key(e widget.KeyEvent) bool {
 		thisRef.step(+1)
 	case e.Matches("ctrl+shift+tab"):
 		thisRef.step(-1)
-	case e.Matches("ctrl+t"):
-		thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = !settings.Tape })
-	case e.Matches("ctrl+a"):
-		thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = !settings.Advanced })
 	case e.Matches("ctrl+c"):
 		platform.ClipboardSet(strings.ReplaceAll(thisRef.state.Display, "−", "-"))
 		widgets.ShowToast(thisRef.screen, "Copied "+thisRef.state.Display, widgets.ToastInfo, 2*time.Second)

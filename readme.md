@@ -46,9 +46,9 @@ survey of today's calculators in
 # tabs
 
 It starts basic: Simple's keypad alone, no tab bar. **Advanced** shows
-all nine tabs: `Ctrl+A` in the TUI (its key hints say "^A Advanced") and
-the window, `Alt+A` in the browser (where Ctrl+A selects the page), or the
-"Advanced" box beside "Show tape". Like the tape, it shows in every UI at
+all nine tabs: the "Advanced" box beside "Show tape" in every UI (in the
+TUI on its bottom line: a click, or Tab to it and Space). It has no key.
+Like the tape, it shows in every UI at
 once; unlike it, it is never kept: every start of the daemon is basic
 again. Going basic from another tab shows Simple; each tab keeps its work
 for when Advanced comes back.
@@ -108,13 +108,10 @@ You can also type the functions by name (`sqrt sin cos tan ln log`) and
 result back into the expression. Each UI also has:
 
 - copy the value: `c` in the TUI, `Ctrl+C` in the others;
-- the tape is hidden until you ask for it: `Ctrl+T` in the TUI and the
-  window, `Alt+T` in the browser (a page cannot have Ctrl+T), or the
-  "Show tape" box; it is a setting, so it shows in every UI and stays as
-  you left it;
-- every tab (Advanced) or Simple's alone: `Ctrl+A` in the TUI and the
-  window, `Alt+A` in the browser, or the "Advanced" box; in every UI, for
-  the daemon's run only;
+- the tape is hidden until you ask for it with the "Show tape" box (no
+  key); it is a setting, so it shows in every UI and stays as you left it;
+- every tab (Advanced) or Simple's alone: the "Advanced" box (no key); in
+  every UI, for the daemon's run only;
 - clear the tape (`Ctrl+K` in the TUI);
 - set the tax rate (`Ctrl+E` in the TUI);
 - angles in degrees or radians (`Ctrl+D` in the TUI);

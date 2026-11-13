@@ -79,9 +79,9 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
 
 - All nine tabs work in all three UIs. All tests pass under `-race`, and
   vet is clean on four systems.
-- The tape is hidden by default. Show it with Ctrl+T (TUI and GUI), or
-  Alt+T or the "Show tape" checkbox (web). It is a saved setting
-  (Settings.Tape), shared by every UI.
+- The tape is hidden by default. Show it with the "Show tape" box (GUI,
+  WUI, and the TUI's bottom line); it has no key since 2026-11-13. It is
+  a saved setting (Settings.Tape), shared by every UI.
 - **Framework fixes:** every gap goframework fixed is in use (Fixed table:
   #1–#16). #1, xtend-decimal, is only the rounding, grouping and parsing
   layer: values stay `big.Rat`, so 1 ÷ 3 × 3 = 1 and the Math tab's
@@ -187,10 +187,9 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   from another tab shows Simple (a finished value carried, as SetMode
   does); `SetMode` of a hidden tab is refused ("that tab shows in
   advanced mode only", service's `errHidden`). The UIs: an "Advanced" box
-  beside "Show tape" (GUI, WUI) and a "^A Advanced" key hint (TUI);
-  `Ctrl+A` in the GUI and TUI, `Alt+A` in the browser (Ctrl+A is the
-  page's select all; the tape's Ctrl+T/Alt+T pattern). In a text field
-  Ctrl+A stays the field's (line start, select all). The tab bar is
+  beside "Show tape" in all three (the TUI's on its bottom line, since
+  2026-11-13); no key since 2026-11-13 (it was Ctrl+A, Alt+A in the
+  browser: see "keys removed" below). The tab bar is
   hidden while one tab shows; only the shown tabs' Alt+digit keys work.
   While basic, Office's tax rate is hidden too (GUI box, WUI field, TUI's
   ^E and Ctrl+Right hints). Office is no longer the start tab: Simple is.
@@ -288,7 +287,7 @@ into the ledger.
 - The TUI no longer shows tabs and a keypad of its own (engine.New().Modes()) before the daemon answers: no tabs, no keys, the display says "connecting…" until fetchModes brings the daemon's. tui no longer imports engine. Test: TestNothingOfItsOwnBeforeTheDaemon.
 - Handover's goframework-gaps.md lines pointed at the ledger.
 - Checked: vet on linux, windows, darwin, freebsd; `go test -race` of tui, gui, daemon (one package at a time).
-- Left for the owner: the 12 non-free images (history rewrite, the owner's); one key table across the UIs (which keys win: Ctrl+A or Alt+A, Ctrl+T or Alt+T).
+- Left for the owner: the 12 non-free images (history rewrite, the owner's); one key table across the UIs (the Ctrl+A/Alt+A, Ctrl+T/Alt+T question is gone: those keys were removed 2026-11-13).
 
 ## R112 (F2) adopted, 2026-11-13: only the owner's user comes in
 - Framework: networking-http-server fdde763 (`Launch`), app-spec f90326d (`transport.TokenFile`). Done the commander way (commanderd 9d5579a, commander-wui 2a06314).
@@ -344,3 +343,6 @@ into the ledger.
   no file, no row, no link (checked by name). They come back as new
   objects in a new commit; the history before it still has none of the 32.
 - The rewrite section's own commit: docs/screenshots/sources.md is a short note (its table is in b20be12), docs/modes-research.md keeps its captions without the images. Checked: `git log --all -- <path>` empty for every removed path, no object of theirs reachable; go build and go vet on linux, windows, darwin, freebsd pass (only documents were removed; no Go file names them).
+
+## The 2026-11-13 apps round (the owner's queue)
+- **Keys removed: the tape and Advanced have no keyboard shortcut.** Gone: Ctrl+T and Ctrl+A in the GUI (view.key) and the TUI (its `view.tape` and `view.advanced` commands, and their ^T/^A hints), Alt+T and Alt+A in the page (main.ts's keydown, the boxes' tips). The toggles stay as boxes: "Show tape" and "Advanced" in the GUI's settings row and the page's header as before, and new in the TUI on its bottom line, before the key hints (`widgets.Checkbox`: a click, or Tab to it and Space; the focus goes back to the display after, so the keys are typed again). The freed keys go nowhere: no keypad binds Ctrl+A/Ctrl+T, the GUI's view.key returns false for them, the TUI has no command for them, the page leaves Alt+letter and Ctrl+A to the browser (select all). Tests: gui TestTapeToggle and TestAdvancedToggle (the boxes clicked through the window; Ctrl+T in Science, where t is tan, and Ctrl+A press nothing and change nothing), tui TestAdvancedToggle (no ^A/^T hint, both keys do nothing, the box clicked, Space on it, the focus back on the display), TestTabReachesTheBoxes, and showTape clicks the box; wui/internal/frontend TestTheBoxesHaveNoKeys (the boxes, no Alt+/Ctrl+ T or A in the page, no "KeyT"/"KeyA" in app.js), TestThePageIsBuilt (index.html is web/index.html). The page rebuilt with wui/web/build.sh: the committed app.js was first checked to rebuild byte for byte (with app-client-typescript at fed14c0, the client of that build; the new bundle also carries the client's 9f36d67, R129's wait for plugin.ready). docs/calculators-research.md's section 10.5 (a keyboard map proposed before the build, Ctrl+T in it) is left as the research it is.

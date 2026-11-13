@@ -4,7 +4,9 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -182,4 +184,25 @@ func TestTwoRenderersOneCalculator(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// TestASecondDaemonEndsWith3: a second office-calculatord for the same user
+// says so and ends with 3 (app-plugin's ensure.ExitAnother), which the
+// renderers' ensure waits on and the user service is not restarted after
+// (RestartPreventExitStatus=3 in the unit `office-calculatord install`
+// writes); the first goes on.
+func TestASecondDaemonEndsWith3(t *testing.T) {
+	binary, places, port := apptest.Build(t, "../daemon"), apptest.NewPlaces(t), apptest.Address(t)
+	socket, _, _ := daemon(t, binary, places, port)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	second := exec.CommandContext(ctx, binary)
+	second.Env = places.Environ()
+	out, err := second.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 3 || !strings.Contains(string(out), "another office-calculatord runs for this user") {
+		t.Fatalf("the second: %v, %q", err, out)
+	}
+	first := connect(t, ctx, socket, "", "after")
+	first.wait(t, "the first still serving", func(state calcapi.State) bool { return state.Clients >= 1 })
 }

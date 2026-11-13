@@ -74,7 +74,9 @@ tab; something half-typed stays in its tab until you come back.
 # using it
 
 ```sh
-office-calculatord &              # the daemon; or install it as a user service (app-as-service)
+office-calculatord &              # the daemon (a UI starts it when it does not answer)
+office-calculatord install        # or: start it at every login, as your user service (and now)
+office-calculatord uninstall      # stop starting it at login
 office-calculator-tui             # in a terminal
 office-calculator-gui             # in a window
 office-calculator-wui &           # then office-calculator-wui open (or the link it printed)
@@ -183,7 +185,13 @@ text, variables and line references; Financial has no keypad of its own
   `ws://127.0.0.1:50110/clients`. Its configuration is
   `office-calculatord.json` in the config folder, with
   `OFFICE_CALCULATORD_*` overriding it. Its state is `calculator.json` in
-  the state folder.
+  the state folder. `office-calculatord install` makes it the user's
+  service (goframework's system-service-all/manage in the user's scope: a
+  systemd user unit, a launchd agent, the Windows Run key, a crontab's
+  @reboot line), started at every login and after a failure, which the UIs
+  start first when the daemon does not answer; `uninstall` removes it. A
+  second daemon for the same user ends with 3, which the service is not
+  restarted after.
 - [`internal/service/`](internal/service): the API over one shared
   calculator, its changes published and saved. The UIs' tests run it
   in-process.

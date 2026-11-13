@@ -15,7 +15,16 @@
 // for "office-calculator"): office-calculatord.json in the config folder
 // configures it (Config), the environment's OFFICE_CALCULATORD_* override
 // that; the memory, the tape and the settings are kept in the state
-// folder's calculator.json. It runs as a user service too (app-as-service).
+// folder's calculator.json. It runs as a user service too (app-as-service):
+//
+//	office-calculatord             # serve
+//	office-calculatord install     # start at every login, as the user's service (and now)
+//	office-calculatord uninstall   # stop starting at login
+//	office-calculatord --version
+//
+// A second office-calculatord for the same user says so and ends with 3
+// (app-plugin's ensure.ExitAnother), which the service is not restarted
+// after.
 package main
 
 import (
@@ -30,6 +39,7 @@ import (
 	"github.com/codemodify/office-calculator/engine"
 	"github.com/codemodify/office-calculator/internal/rates"
 	"github.com/codemodify/office-calculator/internal/service"
+	"goframework.io/app-plugin/client/ensure"
 	app "goframework.io/app-as-service-w-plugins"
 	"goframework.io/app-spec/kit/clienthost"
 	"goframework.io/app-spec/protocol/transport"
@@ -92,6 +102,9 @@ func origins(wui WUI) (list []string, err error) {
 func main() {
 	// --version answers before the configuration is read (goframework R105).
 	app.AnswerVersion("office-calculatord", Version)
+	if command(os.Args[1:]) { // install, uninstall
+		return
+	}
 	places, err := disk.UserPlaces(Name)
 	if err != nil {
 		fail(err)
@@ -114,7 +127,10 @@ func main() {
 	// one daemon a user: two would each keep a calculator of their own
 	lock, err := disk.Single(context.Background(), Name)
 	if errors.Is(err, vfs.ErrLocked) {
-		fail(errors.New("another office-calculatord runs for this user"))
+		// 3: the renderers' ensure waits for that one, and the user service
+		// is not restarted into the same clash (RestartPreventExitStatus)
+		fmt.Fprintln(os.Stderr, "office-calculatord: another office-calculatord runs for this user")
+		os.Exit(ensure.ExitAnother)
 	} else if err != nil {
 		fail(err)
 	}

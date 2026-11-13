@@ -28,8 +28,9 @@ func TestThePageIsBuilt(t *testing.T) {
 }
 
 // The tape and Advanced are boxes with no key (the owner, 2026-11-13):
-// the page has both boxes, no tip names Alt+T or Alt+A, and the bundle no
-// longer listens for those keys (the code of T or A).
+// the page has both boxes, no tip names Alt+T or Alt+A, the bundle no
+// longer listens for those keys (the code of T or A), and a box with the
+// focus is not a field (isField), so the keys still reach the keypad.
 func TestTheBoxesHaveNoKeys(t *testing.T) {
 	page := read(t, "index.html")
 	for _, want := range []string{`<input type="checkbox" id="show-tape"> Show tape`, `<input type="checkbox" id="advanced"> Advanced`} {
@@ -46,6 +47,35 @@ func TestTheBoxesHaveNoKeys(t *testing.T) {
 	for _, gone := range []string{`"KeyT"`, `"KeyA"`} {
 		if strings.Contains(script, gone) {
 			t.Errorf("app.js still listens for %s", gone)
+		}
+	}
+	// a box clicked keeps the focus but not the keys: they reach the keypad
+	if !strings.Contains(script, `!=="checkbox"`) {
+		t.Error("app.js takes a check box for a field: the keys typed after clicking one go nowhere")
+	}
+}
+
+// The page has a Sign out item (id sign-out, "Sign out", no key of its
+// own) that POSTs /logout, and the notice it shows when its session ends
+// (id session-ended, an alert, hidden until then) naming the command that
+// opens a new one, `office-calculator-wui open`; the bundle shows it on a
+// 401 or 403 from the page itself, and gives up reconnecting.
+func TestSignOutAndTheEndedNotice(t *testing.T) {
+	page := read(t, "index.html")
+	for _, want := range []string{
+		`<button type="button" id="sign-out" title="End this page's session">Sign out</button>`,
+		`<section class="card ended" id="session-ended" role="alert" hidden>`,
+		`<h2>Session ended</h2>`,
+		`<p>This page's session has ended. To open a new one, run <code>office-calculator-wui open</code> in a terminal.</p>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has no %q", want)
+		}
+	}
+	script := read(t, "app.js")
+	for _, want := range []string{`"/logout"`, `method:"POST"`, `"session-ended"`, `"sign-out"`, `redirect:"manual"`, `"opaqueredirect"`, `.abort()`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js has no %s", want)
 		}
 	}
 }

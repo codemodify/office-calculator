@@ -23,7 +23,11 @@ pressed in the terminal shows in the window and in the browser.
   `office-calculator-wui open` opens one in the default browser. A link
   is good once, for ten minutes; the browser exchanges it for a session
   cookie (`office-calculator-wui-<port>`, HttpOnly, SameSite=Strict),
-  which ends after 12 hours unused, 7 days at most, or at `POST /logout`.
+  which ends after 12 hours unused, 7 days at most, or at `POST /logout`:
+  the page's **Sign out** button (beside the settings). When its session
+  ends, by Sign out, in another tab, with a restart of the web UI or on
+  expiry, the page stops reconnecting and says "Session ended", with the
+  command that opens a new one: `office-calculator-wui open`.
 - Only the user's own programs reach the daemon: its socket, which only
   the user reaches, without a token; its WebSocket
   (`ws://127.0.0.1:50110/clients`), which every user of the machine

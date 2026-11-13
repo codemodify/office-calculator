@@ -4,7 +4,7 @@
 // shows the state the daemon publishes (the tabs, the display, the keypad
 // and the panel of the tab shown, the tape), and passes on what is done.
 
-import { connect, NotConnectedError, type Status } from "app-client-typescript";
+import { connect, NotConnectedError, type Connection, type Status } from "app-client-typescript";
 import { calculatorStates, newCalculator, StateEvent } from "./calcapi.ts";
 import type { Calculator, Entry, Key, Keypad, Mode, Settings, State } from "./calcapi.ts";
 import { isField, PanelView } from "./panel.ts";
@@ -171,6 +171,7 @@ function keyFor(name: string): Key | undefined {
 }
 
 document.addEventListener("keydown", (event) => {
+	if (ended) return; // the session is over: no calculator to press
 	const tabKey = tabKeyName(event);
 	if (tabKey) {
 		const tab = modes.find((m) => m.keys?.includes(tabKey));
@@ -210,6 +211,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 document.addEventListener("paste", (event) => {
+	if (ended) return;
 	if (isField(event.target)) return;
 	const text = event.clipboardData?.getData("text/plain");
 	if (!text) return;
@@ -389,9 +391,13 @@ function statusText(status: Status): { text: string; problem: boolean } {
 async function daemonStatus(): Promise<void> {
 	try {
 		const response = await fetch("/daemon", { cache: "no-store" });
+		if (response.status === 401 || response.status === 403) {
+			endSession(); // the session is over, not the daemon away
+			return;
+		}
 		if (!response.ok) return;
 		const daemon = (await response.json()) as { text: string; problem: boolean };
-		if (daemon.text && link.text !== "") {
+		if (daemon.text && link.text !== "" && !ended) {
 			link = { text: daemon.text, problem: daemon.problem };
 			renderStatus();
 		}
@@ -401,6 +407,7 @@ async function daemonStatus(): Promise<void> {
 }
 
 function renderStatus(): void {
+	if (ended) return;
 	const status = $("status");
 	status.classList.toggle("offline", link.problem);
 	status.textContent = link.text || (state && state.clients > 1 ? `${state.clients} UIs` : "");
@@ -415,6 +422,56 @@ function toast(text: string): void {
 	toastTimer = window.setTimeout(() => element.classList.remove("shown"), 3000);
 }
 
+// --- the session --------------------------------------------------------------
+
+// The page's session (the launch link's cookie) ends when the person signs
+// out here or in another tab, when the web UI restarted (the cookie is not
+// known any more) or when it expired. The page then says so, in place of
+// the calculator, and stops reconnecting: "connecting…" for ever would
+// never get anywhere.
+let ended = false;
+const stop = new AbortController(); // the connection's signal: no more dials
+let live: Connection | undefined;
+
+function endSession(): void {
+	if (ended) return;
+	ended = true;
+	stop.abort();
+	void live?.close().catch(() => {});
+	link = { text: "", problem: false };
+	$("status").textContent = "";
+	clearTimeout(toastTimer);
+	$("toast").classList.remove("shown");
+	document.querySelector("main")!.hidden = true;
+	$("session-ended").hidden = false;
+}
+
+// checkSession asks for the page itself, as the browser would: 401 or 403,
+// or a redirect (to a sign in), is the session ended; anything else is
+// the daemon or the connection merely away, which the reconnecting keeps
+// waiting for.
+async function checkSession(): Promise<void> {
+	if (ended) return;
+	try {
+		const response = await fetch("/", { cache: "no-store", redirect: "manual", credentials: "same-origin" });
+		if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") endSession();
+	} catch {
+		// the web UI itself is away: not known to be over
+	}
+}
+
+// Sign out ends the session (POST /logout, same origin, as the server's
+// origin check wants) and says so at once, whatever the answer: the page
+// is done with it either way.
+$("sign-out").addEventListener("click", async () => {
+	try {
+		await fetch("/logout", { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "manual" });
+	} catch {
+		// the web UI away: the session is over for this page all the same
+	}
+	endSession();
+});
+
 // --- the connection -----------------------------------------------------------
 
 function start(): void {
@@ -424,12 +481,16 @@ function start(): void {
 		url,
 		name: "web",
 		reconnect: true,
+		signal: stop.signal,
 		onConnected: (connection) => {
+			live = connection;
 			calculator ??= newCalculator(connection);
 		},
 		onStatus: (status) => {
+			if (ended) return;
 			link = statusText(status);
 			renderStatus();
+			if (status.phase === "waiting" || status.phase === "closed") void checkSession(); // the session ended, or the daemon away?
 			if (status.phase !== "connected") void daemonStatus();
 		},
 		// at each connection the tabs, read again while the call fails; the
@@ -450,7 +511,9 @@ function start(): void {
 				if (allModes.length) render(next);
 			},
 		}),
-	}).catch((error) => toast(String(error))); // refused
+	}).catch((error) => {
+		if (!ended) toast(String(error)); // refused
+	});
 }
 
 start();

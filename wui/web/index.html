@@ -155,6 +155,16 @@
     .settings label[hidden] { display: none; }
     .settings input[type=text] { width: 64px; font-size: 13px; padding: 3px 6px; }
     .settings .grow { flex: 1; }
+    .settings button {
+      font: inherit; font-size: 13px; border: 1px solid var(--key-border); background: var(--key); color: var(--text);
+      border-radius: 7px; padding: 3px 10px; cursor: pointer;
+    }
+    .settings button:hover { background: var(--key-hover); }
+
+    .ended { max-width: 520px; margin: 48px auto; }
+    .ended h2 { font-size: 18px; margin: 0 0 8px; }
+    .ended p { margin: 0; color: var(--muted); line-height: 1.5; }
+    .ended code { font-family: var(--mono); color: var(--text); }
 
     .tape { display: flex; flex-direction: column; max-height: calc(100vh - 100px); position: sticky; top: 16px; }
     .tape header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
@@ -198,6 +208,7 @@
         <label><input type="checkbox" id="grouping" checked> 1,000 separators</label>
         <span class="grow"></span>
         <label id="tax-rate" hidden>Tax % <input type="text" id="tax" value="20" inputmode="decimal"></label>
+        <button type="button" id="sign-out" title="End this page's session">Sign out</button>
       </div>
     </section>
     <section class="card tape" aria-label="Tape">
@@ -206,6 +217,10 @@
       <footer><span>Grand total</span><b id="grand-total">0</b></footer>
     </section>
   </main>
+  <section class="card ended" id="session-ended" role="alert" hidden>
+    <h2>Session ended</h2>
+    <p>This page's session has ended. To open a new one, run <code>office-calculator-wui open</code> in a terminal.</p>
+  </section>
   <div class="toast" id="toast" role="status"></div>
   <script type="module" src="/app.js"></script>
 </body>

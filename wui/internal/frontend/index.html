@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>office-calculator</title>
+  <link rel="stylesheet" href="/fonts/fonts.css">
   <style>
     :root {
       --bg: #eef0f3; --panel: #ffffff; --lcd: #f7f9f4; --lcd-border: #d5dbcf;
@@ -13,7 +14,7 @@
       --key-equals: #2b5fb4; --key-equals-text: #ffffff;
       --chip: #e3e8dc; --chip-text: #3d4a33;
       --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.06);
-      --mono: ui-monospace, "SF Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+      --mono: "GoFramework Code", ui-monospace, "SF Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -31,7 +32,7 @@
     html, body { margin: 0; min-height: 100%; }
     body {
       background: var(--bg); color: var(--text);
-      font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif, "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "DejaVu Sans";
+      font: 15px/1.4 "GoFramework UI", system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif, "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "DejaVu Sans";
       display: flex; justify-content: center; align-items: flex-start; padding: 16px 24px 24px;
     }
     main {

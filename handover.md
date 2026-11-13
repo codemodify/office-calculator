@@ -371,3 +371,7 @@ goframework's UserPlaces (vfs-source-disk 8ca9fc0) puts office-calculator
 in ~/.config/office-calculator and ~/.data/office-calculator on every
 system (the runtime folder unchanged); no code change here, the daemon's
 comment, the readme and this handover name the folders. No migration.
+
+## 2026-11-13: goframework fonts (fonts.md 2.3), step A
+- **WUI fonts (step A):** the web UI serves goframework's graphics-fonts/webfonts under /fonts/ (wui/internal/server/server.go): each face of `webfonts.Default()` (GoFrameworkUI-* and GoFrameworkCode-*, Regular, Italic, Bold, Bold Italic; font/woff2, cached a year) and `/fonts/fonts.css`, the `webfonts.CSS("/fonts/", faces)` @font-face rules (no-cache). The page links it (`<link rel="stylesheet" href="/fonts/fonts.css">`) and names "GoFramework UI" first in its UI stacks and "GoFramework Code" first in its monospaced ones (wui/web/index.html; the copy under the embedded frontend folder is the same file, as build.sh copies it: no bundle rebuilt). The page's CSP is unchanged (its own origin's fonts and styles are allowed). Test: wui/internal/server TestThePagesFonts.
+- Checked: vet on linux, windows, darwin, freebsd (./...); `go test -race`, one package at a time, of every package the change reaches and the handover calls safe: all pass; no font-only failures.

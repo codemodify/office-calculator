@@ -460,15 +460,13 @@ async function checkSession(): Promise<void> {
 	}
 }
 
-// Sign out ends the session (POST /logout, same origin, as the server's
-// origin check wants) and says so at once, whatever the answer: the page
-// is done with it either way.
-$("sign-out").addEventListener("click", async () => {
-	try {
-		await fetch("/logout", { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "manual" });
-	} catch {
-		// the web UI away: the session is over for this page all the same
-	}
+// Sign out sends the logout (POST /logout, same origin, as the server's
+// origin check wants) and shows the notice on the click, not after the
+// answer. keepalive lets the request outlive the tab, closed right after.
+// A logout that fails leaves the page ended all the same: the person asked
+// to leave, and the page has given up its connection.
+$("sign-out").addEventListener("click", () => {
+	void fetch("/logout", { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "manual", keepalive: true }).catch(() => undefined);
 	endSession();
 });
 

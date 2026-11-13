@@ -71,9 +71,13 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   `kill <pid>`). Never `pkill -f "bin/office-calculator"`: it once killed
   the shell running it.
 - **State:** the daemon keeps it in
-  ~/.local/state/office-calculator/calculator.json.
-- **Scratch runs:** use temporary XDG folders and other ports (e.g.
-  50410/50411), as e2e/ does.
+  ~/.data/office-calculator/calculator.json (settings in
+  ~/.config/office-calculator; the socket and token in
+  /run/user/<uid>/office-calculator), the same names in the home folder on
+  Windows and macOS (UserPlaces since 2026-11-13, the owner's decision).
+- **Scratch runs:** use a temporary HOME (the XDG base variables no longer
+  move UserPlaces' folders) and other ports (e.g. 50410/50411), as e2e/
+  does.
 
 ## where it stands (2026-11-11)
 
@@ -361,3 +365,9 @@ into the ledger.
 - Tests: wui/internal/frontend TestSignOutAndTheEndedNotice also matches the minified handler (the logout with keepalive, `.catch`, then the end call; no `await fetch("/logout"`).
 - Browser check (desk VM, headless Chromium, office-calculator-wui built from the change): 19/19, the /logout held by the DevTools Fetch domain: the notice is up in the click's own task and while the request is unanswered; let go, the page is refused after (401); failed on the way (ConnectionRefused), the page stays ended and the server still answers 200 (the case above). keepalive with redirect "manual" works in Chromium. Script: the coordinating scratchpad's wuib/drive/signnow.mjs.
 - Checks: vet linux, windows, darwin, freebsd; go test -race on the touched package; goframework's footprint --check unchanged by this (its one regression, desktop-ui-text-complex, is the framework's own work in flight).
+
+## the folders, 2026-11-13 (suite-handover 6c, the owner's decision)
+goframework's UserPlaces (vfs-source-disk 8ca9fc0) puts office-calculator
+in ~/.config/office-calculator and ~/.data/office-calculator on every
+system (the runtime folder unchanged); no code change here, the daemon's
+comment, the readme and this handover name the folders. No migration.

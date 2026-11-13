@@ -12,10 +12,11 @@
 // office-calculator-wui present it), or one of Config.Tokens.
 //
 // Its folders are the user's (goframework.io/vfs-source-disk's UserPlaces
-// for "office-calculator"): office-calculatord.json in the config folder
+// for "office-calculator"): ~/.config/office-calculator/office-calculatord.json
 // configures it (Config), the environment's OFFICE_CALCULATORD_* override
-// that; the memory, the tape and the settings are kept in the state
-// folder's calculator.json. It runs as a user service too (app-as-service):
+// that; the memory, the tape and the settings are kept in
+// ~/.data/office-calculator/calculator.json (the same names in the home
+// folder on every system). It runs as a user service too (app-as-service):
 //
 //	office-calculatord             # serve
 //	office-calculatord install     # start at every login, as the user's service (and now)

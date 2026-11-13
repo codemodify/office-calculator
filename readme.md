@@ -187,9 +187,10 @@ text, variables and line references; Financial has no keypad of its own
 - [`daemon/`](daemon): `office-calculatord`, on app-as-service-w-plugins'
   clients. It listens on a Unix socket in the user's runtime folder and on
   `ws://127.0.0.1:50110/clients`. Its configuration is
-  `office-calculatord.json` in the config folder, with
-  `OFFICE_CALCULATORD_*` overriding it. Its state is `calculator.json` in
-  the state folder. `office-calculatord install` makes it the user's
+  `~/.config/office-calculator/office-calculatord.json`, with
+  `OFFICE_CALCULATORD_*` overriding it. Its state is
+  `~/.data/office-calculator/calculator.json` (the same names in the home
+  folder on Windows and macOS). `office-calculatord install` makes it the user's
   service (goframework's system-service-all/manage in the user's scope: a
   systemd user unit, a launchd agent, the Windows Run key, a crontab's
   @reboot line), started at every login and after a failure, which the UIs

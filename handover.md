@@ -387,3 +387,10 @@ comment, the readme and this handover name the folders. No migration.
 - **Backup:** `/tmp/claude-1000/-home-user-go-src-github-com-codemodify/7b809a20-a0ed-4fba-a142-31a73b50fbf4/scratchpad/history-backup-2026-11-13b/office-calculator.bundle` (`git bundle create --all`, verified, a mirror clone fsck'd; sha256 beside it; office-calculator-commit-map.txt). The first pass's bundle and ~/history-backup-2026-11-13 still hold the images too.
 - **Commit IDs changed** from the restore commit on (the commits before it keep their IDs): 0e6bb9d -> 8fd62f7, 1b7f713 -> 8c557cc, 2d1f72f -> 97498cd, 4369e27 -> 3aed242, 8476826 -> df16f2e, c651708 -> 2f7adbc, cd8212d -> a5df8a1, d13268d -> 9bea01c, eef9011 -> 1aae4d4, fb45b7e -> c79a676. Translated in place in suite-handover.md and goframework.io's app-requests.md; the commit messages still quote the old ones.
 - Checks: vet linux, windows, darwin, freebsd; `go test -race` one package at a time (calcapi, daemon, e2e, engine, gui, internal/link, internal/rates, internal/service, tui, wui, wui/internal/frontend, wui/internal/server): all pass.
+
+## Release cleanups, 2026-11-13 (the owner's D6, D7, D8)
+- D8: the WUI embeds no source map. web/build.sh bundles without
+  `--sourcemap`, app.js.map is gone from the embed and the tree, and
+  sourcemap_test.go checks that no .map is embedded and no script names
+  one. The bundle is otherwise byte for byte the same. The stripped
+  linux/amd64 WUI is 216 KB smaller.

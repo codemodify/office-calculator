@@ -23,8 +23,9 @@
 // token (Link), good once, for ten minutes, which the browser exchanges
 // for a session cookie (HttpOnly, SameSite=Strict, named after the port);
 // POST /logout ends it, and the page's WebSocket with it. GET /sign-in
-// tells the page which ({"on": bool}), so that it offers Sign out only
-// with a session. The page's WebSocket goes on to the daemon with the
+// tells the page which ({"on": bool}), so that it shows a session's end
+// only with sign-in on; the page links no Sign out (the owner, 2026-11-14),
+// POST /logout stays, harmless. The page's WebSocket goes on to the daemon with the
 // token the daemon admits WebSocket clients by (Config.Token), never the
 // session cookie.
 package server

@@ -449,12 +449,13 @@ function toast(text: string): void {
 
 // --- the session --------------------------------------------------------------
 
-// The page's session (the launch link's cookie) ends when the person signs
-// out here or in another tab, when the web UI restarted (the cookie is not
-// known any more) or when it expired. The page then says so, in place of
+// The page's session (the launch link's cookie, with sign-in on) ends when
+// it is not used for its idle time, at its lifetime, or when the web UI
+// restarted (the cookie is not known any more); the page has no Sign out
+// (the owner, 2026-11-14). The page then says so, in place of
 // the calculator, and stops reconnecting: "connecting…" for ever would
 // never get anywhere. Sign-in is off by default (GET /sign-in says): no
-// session, so no Sign out, and nothing ends the page.
+// session, and nothing ends the page.
 let ended = false;
 let signIn = false;
 const stop = new AbortController(); // the connection's signal: no more dials
@@ -487,8 +488,8 @@ async function checkSession(): Promise<void> {
 	}
 }
 
-// askSignIn asks the web UI whether sign-in is on, and offers Sign out if
-// so; a 401 is a session already over.
+// askSignIn asks the web UI whether sign-in is on; a 401 is a session
+// already over.
 async function askSignIn(): Promise<void> {
 	try {
 		const response = await fetch("/sign-in", { cache: "no-store", redirect: "manual", credentials: "same-origin" });
@@ -499,22 +500,11 @@ async function askSignIn(): Promise<void> {
 		}
 		if (!response.ok) return;
 		signIn = ((await response.json()) as { on: boolean }).on === true;
-		$("sign-out").hidden = !signIn;
 	} catch {
-		// the web UI itself is away: Sign out stays hidden
+		// the web UI itself is away: taken as off
 	}
 }
 void askSignIn();
-
-// Sign out sends the logout (POST /logout, same origin, as the server's
-// origin check wants) and shows the notice on the click, not after the
-// answer. keepalive lets the request outlive the tab, closed right after.
-// A logout that fails leaves the page ended all the same: the person asked
-// to leave, and the page has given up its connection.
-$("sign-out").addEventListener("click", () => {
-	void fetch("/logout", { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "manual", keepalive: true }).catch(() => undefined);
-	endSession();
-});
 
 // --- the connection -----------------------------------------------------------
 

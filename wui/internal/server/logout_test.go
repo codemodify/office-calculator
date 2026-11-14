@@ -9,12 +9,14 @@ import (
 	"github.com/codemodify/office-calculator/wui/internal/frontend"
 )
 
-// The page served, the real one, has the Sign out item and the notice of
-// a session ended, naming `office-calculator-wui open`; Sign out's POST
-// /logout, from the page's own origin, ends the session, after which the
-// page's probe (GET / with no-store) is 401, which the page reads as the
-// session ended (not the daemon away), and its WebSocket's /clients too.
-func TestSignOut(t *testing.T) {
+// With sign-in on, the page served, the real one, has no Sign out (the
+// owner, 2026-11-14) and has the notice of a session ended, naming
+// `office-calculator-wui open`. POST /logout stays on the server, linked
+// from nothing: from the page's own origin it ends the session, after which
+// the page's probe (GET / with no-store) is 401, which the page reads as
+// the session ended (not the daemon away), and its WebSocket's /clients
+// too; from another site's, 403.
+func TestLogoutUnlinked(t *testing.T) {
 	web, err := New(Config{
 		SignIn: true,
 		Daemon: "ws://127.0.0.1:1/clients",
@@ -43,7 +45,10 @@ func TestSignOut(t *testing.T) {
 	if page.Code != http.StatusOK {
 		t.Fatalf("the page: %d", page.Code)
 	}
-	for _, want := range []string{`id="sign-out"`, `>Sign out</button>`, `id="session-ended" role="alert" hidden`, "Session ended",
+	if strings.Contains(page.Body.String(), "sign-out") || strings.Contains(page.Body.String(), "Sign out") {
+		t.Error("the page served has a Sign out")
+	}
+	for _, want := range []string{`id="session-ended" role="alert" hidden`, "Session ended",
 		"This page's session has ended. To open a new one, run <code>office-calculator-wui open</code> in a terminal."} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("the page served has no %q", want)
@@ -51,17 +56,17 @@ func TestSignOut(t *testing.T) {
 	}
 
 	if got := do(http.MethodPost, "/logout", "http://evil.example").Code; got != http.StatusForbidden {
-		t.Errorf("another site's Sign out: %d", got)
+		t.Errorf("another site's logout: %d", got)
 	}
 	if got := do(http.MethodGet, "/", "").Code; got != http.StatusOK {
-		t.Errorf("the page after another site's Sign out: %d", got)
+		t.Errorf("the page after another site's logout: %d", got)
 	}
 	if got := do(http.MethodPost, "/logout", "http://127.0.0.1:50111").Code; got != http.StatusSeeOther {
-		t.Errorf("Sign out: %d", got)
+		t.Errorf("logout: %d", got)
 	}
 	for _, path := range []string{"/", "/daemon", "/clients"} {
 		if got := do(http.MethodGet, path, "http://127.0.0.1:50111").Code; got != http.StatusUnauthorized {
-			t.Errorf("%s after Sign out: %d, want 401 (the page's sign of a session ended)", path, got)
+			t.Errorf("%s after logout: %d, want 401 (the page's sign of a session ended)", path, got)
 		}
 	}
 }

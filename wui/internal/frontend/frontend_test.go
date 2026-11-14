@@ -56,15 +56,15 @@ func TestTheBoxesHaveNoKeys(t *testing.T) {
 	}
 }
 
-// The page has a Sign out item (id sign-out, "Sign out", no key of its
-// own) that POSTs /logout, and the notice it shows when its session ends
-// (id session-ended, an alert, hidden until then) naming the command that
-// opens a new one, `office-calculator-wui open`; the bundle shows it on a
-// 401 or 403 from the page itself, and gives up reconnecting.
-func TestSignOutAndTheEndedNotice(t *testing.T) {
+// No Sign out (the owner, 2026-11-14): neither the page nor the bundle has
+// one, nor a POST /logout. The notice of a session ended (id
+// session-ended, an alert, hidden until then) names the command that opens
+// a new one, `office-calculator-wui open`; the bundle shows it on a 401 or
+// 403 from the page itself, and gives up reconnecting, only when GET
+// /sign-in said sign-in is on: off (the default) nothing ends the page.
+func TestNoSignOutAndTheEndedNotice(t *testing.T) {
 	page := read(t, "index.html")
 	for _, want := range []string{
-		`<button type="button" id="sign-out" title="End this page's session" hidden>Sign out</button>`,
 		`<section class="card ended" id="session-ended" role="alert" hidden>`,
 		`<h2>Session ended</h2>`,
 		`<p>This page's session has ended. To open a new one, run <code>office-calculator-wui open</code> in a terminal.</p>`,
@@ -74,25 +74,16 @@ func TestSignOutAndTheEndedNotice(t *testing.T) {
 		}
 	}
 	script := read(t, "app.js")
-	// Sign out hidden until GET /sign-in says sign-in is on (off by
-	// default, the owner 2026-11-14), and the page's ending held back
-	// without it
-	for _, want := range []string{`"/logout"`, `method:"POST"`, `"session-ended"`, `"sign-out"`, `redirect:"manual"`, `"opaqueredirect"`, `.abort()`, `"/sign-in"`, `.on===!0`} {
+	for _, unwanted := range []string{"sign-out", "Sign out", "/logout"} {
+		if strings.Contains(page, unwanted) || strings.Contains(script, unwanted) {
+			t.Errorf("the page or app.js has %q", unwanted)
+		}
+	}
+	for _, want := range []string{`"session-ended"`, `redirect:"manual"`, `"opaqueredirect"`, `.abort()`, `"/sign-in"`, `.on===!0`} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js has no %s", want)
 		}
 	}
-	// The notice comes on the click, not after the answer: the handler fires
-	// the logout (keepalive, not awaited, its failure dropped) and ends the
-	// page's session in its next statement.
-	if !signOutAtOnce.MatchString(script) {
-		t.Errorf("app.js's Sign out does not fire the logout and end the page at once")
-	}
-	if strings.Contains(script, `await fetch("/logout"`) {
-		t.Errorf("app.js's Sign out waits for the logout's answer")
-	}
-	// with sign-in off nothing ends the page: endSession does nothing
-	// unless GET /sign-in said on
 	if !endsOnlySignedIn.MatchString(script) {
 		t.Errorf("app.js's endSession is not held back with sign-in off")
 	}

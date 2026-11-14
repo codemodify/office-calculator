@@ -19,8 +19,8 @@
 // (OFFICE_CALCULATOR_WUI_SIGNIN=true), or --sign-in on the command line,
 // the page is for the person given its link: a launch link, good once,
 // for ten minutes, which the browser exchanges for a session
-// (goframework.io/networking-http-server's Launch), with Sign out on the
-// page. office-calculator-wui prints one at start when its output is a
+// (goframework.io/networking-http-server's Launch); the page has no Sign out, a
+// session ends by its idle time or lifetime. office-calculator-wui prints one at start when its output is a
 // terminal, and link and open give a new one (give them --sign-in too when
 // the server was given it; the links are signed with the key in
 // office-calculator-wui.key, in the user's runtime folder, which only the

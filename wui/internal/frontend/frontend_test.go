@@ -64,7 +64,7 @@ func TestTheBoxesHaveNoKeys(t *testing.T) {
 func TestSignOutAndTheEndedNotice(t *testing.T) {
 	page := read(t, "index.html")
 	for _, want := range []string{
-		`<button type="button" id="sign-out" title="End this page's session">Sign out</button>`,
+		`<button type="button" id="sign-out" title="End this page's session" hidden>Sign out</button>`,
 		`<section class="card ended" id="session-ended" role="alert" hidden>`,
 		`<h2>Session ended</h2>`,
 		`<p>This page's session has ended. To open a new one, run <code>office-calculator-wui open</code> in a terminal.</p>`,
@@ -74,7 +74,10 @@ func TestSignOutAndTheEndedNotice(t *testing.T) {
 		}
 	}
 	script := read(t, "app.js")
-	for _, want := range []string{`"/logout"`, `method:"POST"`, `"session-ended"`, `"sign-out"`, `redirect:"manual"`, `"opaqueredirect"`, `.abort()`} {
+	// Sign out hidden until GET /sign-in says sign-in is on (off by
+	// default, the owner 2026-11-14), and the page's ending held back
+	// without it
+	for _, want := range []string{`"/logout"`, `method:"POST"`, `"session-ended"`, `"sign-out"`, `redirect:"manual"`, `"opaqueredirect"`, `.abort()`, `"/sign-in"`, `.on===!0`} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js has no %s", want)
 		}
@@ -88,7 +91,16 @@ func TestSignOutAndTheEndedNotice(t *testing.T) {
 	if strings.Contains(script, `await fetch("/logout"`) {
 		t.Errorf("app.js's Sign out waits for the logout's answer")
 	}
+	// with sign-in off nothing ends the page: endSession does nothing
+	// unless GET /sign-in said on
+	if !endsOnlySignedIn.MatchString(script) {
+		t.Errorf("app.js's endSession is not held back with sign-in off")
+	}
 }
+
+// endsOnlySignedIn is endSession's start in the minified app.js: nothing
+// done when the page has ended already or sign-in is off.
+var endsOnlySignedIn = regexp.MustCompile(`function \w+\(\)\{\w+\|\|!\w+\|\|\(\w+=!0,\w+\.abort\(\)`)
 
 // signOutAtOnce is Sign out's click handler in the minified app.js: the
 // logout fetched with keepalive, its promise's failure dropped, then a call

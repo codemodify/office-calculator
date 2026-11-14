@@ -453,13 +453,15 @@ function toast(text: string): void {
 // out here or in another tab, when the web UI restarted (the cookie is not
 // known any more) or when it expired. The page then says so, in place of
 // the calculator, and stops reconnecting: "connecting…" for ever would
-// never get anywhere.
+// never get anywhere. Sign-in is off by default (GET /sign-in says): no
+// session, so no Sign out, and nothing ends the page.
 let ended = false;
+let signIn = false;
 const stop = new AbortController(); // the connection's signal: no more dials
 let live: Connection | undefined;
 
 function endSession(): void {
-	if (ended) return;
+	if (ended || !signIn) return;
 	ended = true;
 	stop.abort();
 	void live?.close().catch(() => {});
@@ -476,7 +478,7 @@ function endSession(): void {
 // the daemon or the connection merely away, which the reconnecting keeps
 // waiting for.
 async function checkSession(): Promise<void> {
-	if (ended) return;
+	if (ended || !signIn) return;
 	try {
 		const response = await fetch("/", { cache: "no-store", redirect: "manual", credentials: "same-origin" });
 		if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") endSession();
@@ -484,6 +486,25 @@ async function checkSession(): Promise<void> {
 		// the web UI itself is away: not known to be over
 	}
 }
+
+// askSignIn asks the web UI whether sign-in is on, and offers Sign out if
+// so; a 401 is a session already over.
+async function askSignIn(): Promise<void> {
+	try {
+		const response = await fetch("/sign-in", { cache: "no-store", redirect: "manual", credentials: "same-origin" });
+		if (response.status === 401 || response.type === "opaqueredirect") {
+			signIn = true;
+			endSession();
+			return;
+		}
+		if (!response.ok) return;
+		signIn = ((await response.json()) as { on: boolean }).on === true;
+		$("sign-out").hidden = !signIn;
+	} catch {
+		// the web UI itself is away: Sign out stays hidden
+	}
+}
+void askSignIn();
 
 // Sign out sends the logout (POST /logout, same origin, as the server's
 // origin check wants) and shows the notice on the click, not after the

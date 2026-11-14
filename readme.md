@@ -17,17 +17,28 @@ pressed in the terminal shows in the window and in the browser.
   does. It answers only to its own names and passes on only its own page's
   connection, so another site open in the browser cannot reach the
   daemon through it (`hosts` in office-calculator-wui.json adds names;
-  the same names go in office-calculatord.json's `wui.hosts`). The page
-  is for the person given its link: office-calculator-wui prints one when
-  started on a terminal, `office-calculator-wui link` prints a new one and
-  `office-calculator-wui open` opens one in the default browser. A link
-  is good once, for ten minutes; the browser exchanges it for a session
-  cookie (`office-calculator-wui-<port>`, HttpOnly, SameSite=Strict),
-  which ends after 12 hours unused, 7 days at most, or at `POST /logout`:
-  the page's **Sign out** button (beside the settings). When its session
-  ends, by Sign out, in another tab, with a restart of the web UI or on
-  expiry, the page stops reconnecting and says "Session ended", with the
-  command that opens a new one: `office-calculator-wui open`.
+  the same names go in office-calculatord.json's `wui.hosts`).
+- **Sign-in is off by default**: `office-calculator-wui open` opens
+  `http://127.0.0.1:50111/` (`link` prints it), and every user account
+  on this machine can reach the page, and through it the calculator.
+  The checks above (its own names, its own page's connection) stay on
+  either way, so other sites' pages are kept out. Turn sign-in on where
+  the machine's other accounts are not trusted (a shared machine):
+  `"signIn": true` in `~/.config/office-calculator/office-calculator-wui.json`
+  (or `OFFICE_CALCULATOR_WUI_SIGNIN=true`, or `office-calculator-wui
+  --sign-in`). The page is then for the person given its link:
+  office-calculator-wui prints one when started on a terminal,
+  `office-calculator-wui link` prints a new one and `office-calculator-wui
+  open` opens one in the default browser (give them `--sign-in` too when
+  the setting is not in the file). A link is good once, for ten minutes;
+  the browser exchanges it for a session cookie
+  (`office-calculator-wui-<port>`, HttpOnly, SameSite=Strict), which ends
+  after 12 hours unused, 7 days at most, or at `POST /logout`: the page's
+  **Sign out** button (beside the settings, shown only with sign-in on).
+  When its session ends, by Sign out, in another tab, with a restart of
+  the web UI or on expiry, the page stops reconnecting and says "Session
+  ended", with the command that opens a new one: `office-calculator-wui
+  open`.
 - Only the user's own programs reach the daemon: its socket, which only
   the user reaches, without a token; its WebSocket
   (`ws://127.0.0.1:50110/clients`), which every user of the machine

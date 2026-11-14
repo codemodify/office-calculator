@@ -16,6 +16,7 @@ import (
 // session ended (not the daemon away), and its WebSocket's /clients too.
 func TestSignOut(t *testing.T) {
 	web, err := New(Config{
+		SignIn: true,
 		Daemon: "ws://127.0.0.1:1/clients",
 		Page:   frontend.Files,
 		Log:    func(string, ...any) {},

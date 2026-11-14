@@ -62,7 +62,7 @@ Running, as done for the owner:
 ```sh
 setsid nohup bin/office-calculatord &        # first; socket in $XDG_RUNTIME_DIR, ws://127.0.0.1:50110/clients
 setsid nohup bin/office-calculator-wui &     # http://127.0.0.1:50111/: needs a session
-bin/office-calculator-wui open               # opens a launch link (or `link` prints one)
+bin/office-calculator-wui open               # opens http://127.0.0.1:50111/ (sign-in off, the default; `link` prints it)
 setsid nohup bin/office-calculator-gui &
 setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
 ```
@@ -423,3 +423,10 @@ comment, the readme and this handover name the folders. No migration.
   - wui/internal/frontend: TestUndoAndRedo (the buttons, and in the bundle the keys, the calls and the disabled state).
 - **Checks:** `go test -race ./...` all pass; vet on linux, windows, darwin and freebsd is clean. Size (footprint-apps --update): daemon 11.20 MB (+33 kB), GUI 15.96 (+4 kB), TUI 9.57, WUI 9.41 (+4 kB).
 - **Not run:** a browser round of the page's buttons and keys (the coordinator's desk VM; calc.mjs could click #undo and #redo and press Ctrl+Z, Ctrl+Y). The GUI and TUI were only driven headless; no UI was launched.
+
+## Sign-in off by default, 2026-11-14 (the owner; goframework R216)
+- **The web UI's launch-link sign-in is off by default.** `office-calculator-wui open` opens `http://127.0.0.1:50111/`, `link` prints it, the start line on a terminal prints it; no key file is made. Any user account on the machine reaches the page; Hosts (421) and Origins (403) stay on, on or off.
+- **Turning it on:** `"signIn": true` in `~/.config/office-calculator/office-calculator-wui.json`, `OFFICE_CALCULATOR_WUI_SIGNIN=true`, or `--sign-in` on the command line (anywhere; `link`/`open` take it too, needed when the setting is not in the file). On, behaviour is exactly as before (R112): launch links, the session cookie, Sign out, "Session ended".
+- **How:** wui/main.go (`Config.SignIn`, `signInFlag`, `giveLink` plain address with off, `openAddress` through system-open's URI); wui/internal/server/server.go (`Config.SignIn` → `LaunchSettings.Off: !SignIn`, networking-http-server 0ab4307; `GET /sign-in` answers `{"on": bool}`, no-store, behind Require, so 401 when on without a session). The page (wui/web/src/main.ts): `#sign-out` is `hidden` in index.html; `askSignIn()` fetches /sign-in at start and shows it only when on; `endSession` and `checkSession` do nothing unless sign-in is on (a 401 from /sign-in is a session already over). Page rebuilt with wui/web/build.sh (no sourcemap).
+- **Tests:** wui/internal/server TestSignInOff (every path 200 without a cookie, /sign-in off, the link plain, the WebSocket reaches the daemon with its token and no cookie, logout harmless, another name 421, another site's WebSocket 403 and the daemon unreached), TestSignInOnTellsThePage (/sign-in 401 without a session, on with one); every older server test now sets `SignIn: true` (exactly the old behaviour); wui TestSignInFlag, TestTheLinkCommandsBothWays (off: plain address printed and opened, nothing made in the runtime folder; on: a launch link and the key); frontend TestSignOutAndTheEndedNotice (the button `hidden`, the bundle's `/sign-in` and the guarded endSession). Checks: `go test -race ./...` all ok; vet linux, windows, darwin, freebsd. Size: office-calculator-wui 9.42 MB (+8 kB), baseline recorded.
+- **Not run:** a browser (the coordinator's desk VM round: the page with sign-in off has no Sign out; with `--sign-in` as before).

@@ -1,19 +1,12 @@
 # Screenshot sources
 
 Collected 2026-11-03 for [`../modes-research.md`](../modes-research.md).
-Only freely licensed images from Wikimedia Commons are kept here. Each is
-used under the licence shown, by the author shown; the source page on
-Commons carries the full licence and attribution. CC BY-SA images were
-downloaded as 960px or 1280px Commons thumbnails and are shared under the
-same licence as the original. Licence texts:
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
-[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/),
-[CC0](https://creativecommons.org/publicdomain/zero/1.0/),
-[MIT](https://opensource.org/license/mit),
-[GPL](https://www.gnu.org/licenses/gpl-3.0.html) (see each source page for
-the version).
+None of these images is in the repository or its history any more (the
+owner, 2026-11-13: no screenshots of other calculators here). This table
+only says where each can be viewed, on Wikimedia Commons, with its licence
+and author as Commons gives them.
 
-| File | Shows | Source page | Direct URL | Licence / author |
+| Name it had | Shows | Source page | Direct URL | Licence / author |
 |---|---|---|---|---|
 | windows-standard.png | Windows 11 Calculator, Standard | https://commons.wikimedia.org/wiki/File:Calculator_on_Windows_11.png | https://upload.wikimedia.org/wikipedia/commons/0/07/Calculator_on_Windows_11.png | MIT; Microsoft Corporation |
 | windows-scientific.png | Windows 11 Calculator, Scientific (German UI) | https://commons.wikimedia.org/wiki/File:20221121_19_09_30-Rechner.png | https://upload.wikimedia.org/wikipedia/commons/thumb/5/53/20221121_19_09_30-Rechner.png/1280px-20221121_19_09_30-Rechner.png | MIT; software Microsoft, screenshot PantheraLeo13595 |
@@ -36,11 +29,11 @@ the version).
 | casio-js-20wk.jpg | Casio JS-20WK desk calculator: GT, tax keys, F/CUT/5/4 and 4-3-2-1-0-ADD2 switches | https://commons.wikimedia.org/wiki/File:Casio_calculator_JS-20WK_in_201901.jpg | https://upload.wikimedia.org/wikipedia/commons/thumb/8/80/Casio_calculator_JS-20WK_in_201901.jpg/1280px-Casio_calculator_JS-20WK_in_201901.jpg | CC BY-SA 4.0; Mc681 |
 | casio-ms-300m.jpg | Casio MS-300M: COST/SELL/MAR, exchange rate, H/M/S | https://commons.wikimedia.org/wiki/File:Casio_MS-300M_Calculator.jpg | https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Casio_MS-300M_Calculator.jpg/960px-Casio_MS-300M_Calculator.jpg | CC BY-SA 4.0; TaurusEmerald |
 
-The 12 non-free research images that were listed here (vendor sites, app
-store listings, press images, fair-use uploads) were removed from the
-repository and its history on 2026-11-13 and are not kept.
+Twelve non-free research images (vendor sites, app store listings, press
+images, fair-use uploads) were listed here before; they are not listed or
+kept.
 
 Not found: macOS Calculator **Programmer** mode. Apple's support guide
 loads its images with JavaScript, Commons has none, and the Casio HR-100RC
-product page returned 403. The Sharp and Casio photos above cover the
+product page returned 403. The Sharp and Casio photos listed above cover the
 desk-calculator keys instead.

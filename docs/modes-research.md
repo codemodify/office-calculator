@@ -21,47 +21,37 @@ Starting point (from the code as it is now):
 
 ## Screenshots
 
-Reference screenshots of the apps and modes discussed below. Sources,
-licences and authors are in [screenshots/sources.md](screenshots/sources.md).
-Only the freely licensed images are kept; the captions without an image
-describe non-free screenshots that were removed on 2026-11-13.
+No screenshots of other calculators are kept in this repository or its
+history (all were removed on 2026-11-13); the captions below say what each
+showed. Where a freely licensed image exists, its Wikimedia Commons page is
+listed in [screenshots/sources.md](screenshots/sources.md) to view there.
 
 ### Simple / Basic
 
-![Windows Standard](screenshots/windows-standard.png)
 *Windows 11 Calculator, Standard mode.*
 
-![macOS Basic](screenshots/macos-basic.png)
 *macOS Calculator, Basic mode (pre-2024 design).*
 
-![GNOME Basic](screenshots/gnome-basic.png)
 *GNOME Calculator, Basic mode (Catalan UI).*
 
-![GNOME 47](screenshots/gnome-47.png)
 *GNOME Calculator 47, Basic mode in the current design.*
 
-![KCalc Simple](screenshots/kcalc-simple.png)
 *KCalc, Simple mode.*
 
 *Google Calculator on Android: basic keypad with a live result preview.*
 
 ### Scientific
 
-![Windows Scientific](screenshots/windows-scientific.png)
 *Windows 11 Calculator, Scientific mode (German UI).*
 
 *macOS 15+ Calculator, Scientific mode.*
 
-![GNOME Advanced](screenshots/gnome-advanced.png)
 *GNOME Calculator, Advanced mode.*
 
-![KCalc Science](screenshots/kcalc-science.png)
 *KCalc, Science mode.*
 
-![KCalc Statistic](screenshots/kcalc-statistic.png)
 *KCalc, Statistic mode.*
 
-![Qalculate!](screenshots/qalculate-gtk.png)
 *Qalculate! (GTK): one expression line, with keypad, history and conversion as panels rather than modes.*
 
 *SpeedCrunch: expression sessions, keypad, formula book, constants and bitfield docks.*
@@ -70,29 +60,22 @@ describe non-free screenshots that were removed on 2026-11-13.
 
 *Google Calculator on Android with the scientific panel open.*
 
-![Windows Graphing](screenshots/windows-graphing.png)
 *Windows 11 Calculator, Graphing mode.*
 
 ### Programmer
 
-![Windows Programmer](screenshots/windows-programmer.png)
 *Windows 11 Calculator, Programmer mode (German UI, maximised).*
 
-![GNOME Programming](screenshots/gnome-programming.png)
 *GNOME Calculator, Programming mode.*
 
-![KCalc Numeral System](screenshots/kcalc-numeral-system.png)
 *KCalc, Numeral System mode.*
 
 ### Financial
 
-![GNOME Financial](screenshots/gnome-financial.png)
 *GNOME Calculator, Financial mode.*
 
-![HP 12C](screenshots/hp-12c.jpg)
 *HP-12C: one keypad with TVM keys (n, i, PV, PMT, FV) and shifted worksheets.*
 
-![TI BA II Plus](screenshots/ti-ba-ii-plus.jpg)
 *TI BA II Plus: TVM row plus `2nd` worksheets (CF, NPV, IRR, AMORT, DATE, ...).*
 
 ### Date & converters
@@ -115,13 +98,10 @@ describe non-free screenshots that were removed on 2026-11-13.
 
 ### Office desk
 
-![Sharp EL-1750P](screenshots/sharp-el-1750p.jpg)
 *Sharp EL-1750P printing calculator: TAX+/TAX−, MU, decimal (F 3 2 0 A) and rounding (5/4) switches.*
 
-![Casio JS-20WK](screenshots/casio-js-20wk.jpg)
 *Casio JS-20WK desk calculator: GT, tax-in/tax-out keys, rounding and decimal switches.*
 
-![Casio MS-300M](screenshots/casio-ms-300m.jpg)
 *Casio MS-300M: COST/SELL/MAR margin keys, exchange rate and time (H/M/S).*
 
 ---

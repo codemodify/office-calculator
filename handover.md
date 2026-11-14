@@ -278,9 +278,12 @@ into the ledger.
 
 - docs/calculators-research.md: today's calculators, what they allow and
   how they look.
-- docs/modes-research.md: which specialised tabs make sense, with the 20
-  freely licensed Commons screenshots (the 12 non-free ones left the
-  repository and its history on 2026-11-13; the 20 came back after it).
+- docs/modes-research.md: which specialised tabs make sense, captions
+  only: no screenshot of another calculator is in the repository or its
+  history (the 12 non-free ones left on 2026-11-13, the 20 Commons ones
+  that came back after it left again the same day, the owner's decision:
+  "History rewrite, second pass" below). docs/screenshots/sources.md says
+  where the Commons ones can be viewed.
 - The readme's "# compared" table came out of both.
 
 ## R93 adopted, 2026-11-12 (goframework app-spec fcff154, app-plugin 0d0a3ed)

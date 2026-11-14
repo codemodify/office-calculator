@@ -43,6 +43,9 @@ type Tab interface {
 	// (nil: nothing kept).
 	Save() json.RawMessage
 	Restore(data json.RawMessage)
+	// snapshot is the tab's work as it is now, what is typed included,
+	// taken back by calling what it returns (the history's: undo.go).
+	snapshot() func()
 }
 
 // ErrNeedsRates is what Currency's "update" action ends in: the daemon

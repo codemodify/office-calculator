@@ -181,6 +181,14 @@ func (thisRef *Service) ClearTape(context.Context) (calcapi.State, error) {
 	return thisRef.change(func(c *engine.Calculator) { c.ClearTape() }), nil
 }
 
+func (thisRef *Service) Undo(context.Context) (calcapi.State, error) {
+	return thisRef.change(func(c *engine.Calculator) { c.Undo() }), nil
+}
+
+func (thisRef *Service) Redo(context.Context) (calcapi.State, error) {
+	return thisRef.change(func(c *engine.Calculator) { c.Redo() }), nil
+}
+
 func (thisRef *Service) SetSettings(_ context.Context, settings calcapi.Settings) (calcapi.State, error) {
 	return thisRef.change(func(c *engine.Calculator) { c.SetSettings(settings) }), nil
 }

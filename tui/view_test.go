@@ -606,3 +606,46 @@ func TestTabReachesTheBoxes(t *testing.T) {
 	driver.Press("space")
 	driver.Wait(func() bool { return thisRef.state.Settings.Tape && !thisRef.tapeBox.Hidden() && thisRef.display.Focused() })
 }
+
+// Undo and Redo: Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo, the
+// daemon's, shown in the key hints; Ctrl+Z suspends nothing; a field with
+// the focus keeps the keys for its own text.
+func TestUndoAndRedo(t *testing.T) {
+	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
+	driver.Type("12+3")
+	driver.Press("enter")
+	driver.Wait(func() bool { return thisRef.state.Evaluated && thisRef.state.CanUndo })
+	if line := lastLine(driver.Screen()); !strings.Contains(line, "^Z Undo") || !strings.Contains(line, "^Y Redo") {
+		t.Fatalf("no Undo or Redo hint while basic:\n%s", line)
+	}
+	driver.Press("ctrl+z")
+	driver.Wait(func() bool {
+		return !thisRef.state.Evaluated && thisRef.state.Expression == "12 + 3" && thisRef.state.CanRedo
+	})
+	driver.Press("ctrl+z")
+	driver.Wait(func() bool { return thisRef.state.Expression == "12 +" })
+	driver.Press("ctrl+y")
+	driver.Wait(func() bool { return thisRef.state.Expression == "12 + 3" })
+	driver.Press("ctrl+shift+z")
+	driver.Wait(func() bool { return thisRef.state.Evaluated && !thisRef.state.CanRedo })
+
+	// Math's coefficient field has the focus: Ctrl+Z is the field's
+	driver, thisRef = start(t, calcapi.ModeMath, nil)
+	driver.Type("7")
+	driver.Wait(func() bool { return thisRef.state.Display == "7" })
+	driver.Press("tab", "tab") // the equation's select, then a
+	driver.Settle()
+	driver.Press("ctrl+z")
+	driver.Settle()
+	if state := thisRef.state; state.Display != "7" || !state.Settings.Advanced {
+		t.Fatalf("Ctrl+Z in a field undid the calculator's: %q", state.Display)
+	}
+	if line := lastLine(driver.Screen()); !strings.Contains(line, "Quit") {
+		t.Fatalf("Undo and Redo pushed Quit off the bottom line:\n%s", line)
+	}
+}
+
+func lastLine(screen string) string {
+	lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
+	return lines[len(lines)-1]
+}

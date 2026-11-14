@@ -94,3 +94,30 @@ func TestSignOutAndTheEndedNotice(t *testing.T) {
 // logout fetched with keepalive, its promise's failure dropped, then a call
 // (endSession) right after, nothing chained to the answer.
 var signOutAtOnce = regexp.MustCompile(`"sign-out"\)\.addEventListener\("click",\(\)=>\{fetch\("/logout",\{[^}]*keepalive:!0[^}]*\}\)\.catch\(\(\)=>\{\}\),\w+\(\)\}\)`)
+
+// Undo and Redo: two buttons at the start of the settings row, off until
+// the daemon's state says there is something to take back or make again;
+// Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y, reach the daemon's Undo and Redo
+// (after the check that leaves a field's keys to the field).
+func TestUndoAndRedo(t *testing.T) {
+	page := read(t, "index.html")
+	for _, want := range []string{
+		`<button type="button" id="undo" title="Take back the last change (Ctrl+Z)" disabled>Undo</button>`,
+		`<button type="button" id="redo" title="Make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)" disabled>Redo</button>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has no %q", want)
+		}
+	}
+	bundle := read(t, "app.js")
+	for _, want := range []*regexp.Regexp{
+		regexp.MustCompile(`if\(\w+==="Ctrl\+z"\|\|\w+==="Ctrl\+y"\)\{\w+\.preventDefault\(\),\w+==="Ctrl\+z"&&!\w+\.shiftKey\?\w+\(\):\w+\(\);return\}`),
+		regexp.MustCompile(`function \w+\(\)\{\w+\(\w+=>\w+\.Undo\(\)\)\}function \w+\(\)\{\w+\(\w+=>\w+\.Redo\(\)\)\}`),
+		regexp.MustCompile(`\("undo"\)\.disabled=!\w+\.canUndo`),
+		regexp.MustCompile(`\("redo"\)\.disabled=!\w+\.canRedo`),
+	} {
+		if !want.MatchString(bundle) {
+			t.Errorf("the bundle has no %s", want)
+		}
+	}
+}

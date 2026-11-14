@@ -29,11 +29,13 @@ func init() {
 		protocol.Method{Name: "Modes", Func: Calculator.Modes},
 		protocol.Method{Name: "Press", Func: Calculator.Press},
 		protocol.Method{Name: "Recall", Func: Calculator.Recall},
+		protocol.Method{Name: "Redo", Func: Calculator.Redo},
 		protocol.Method{Name: "SetField", Func: Calculator.SetField},
 		protocol.Method{Name: "SetMode", Func: Calculator.SetMode},
 		protocol.Method{Name: "SetSettings", Func: Calculator.SetSettings},
 		protocol.Method{Name: "State", Func: Calculator.State},
 		protocol.Method{Name: "Type", Func: Calculator.Type},
+		protocol.Method{Name: "Undo", Func: Calculator.Undo},
 	)
 }
 
@@ -94,6 +96,18 @@ func (thisRef calculatorStub) ClearTape(ctx context.Context) (State, error) {
 func (thisRef calculatorStub) SetSettings(ctx context.Context, in Settings) (State, error) {
 	var out State
 	err := thisRef.caller.Invoke(ctx, calculatorAPI+".SetSettings", in, &out)
+	return out, err
+}
+
+func (thisRef calculatorStub) Undo(ctx context.Context) (State, error) {
+	var out State
+	err := thisRef.caller.Invoke(ctx, calculatorAPI+".Undo", nil, &out)
+	return out, err
+}
+
+func (thisRef calculatorStub) Redo(ctx context.Context) (State, error) {
+	var out State
+	err := thisRef.caller.Invoke(ctx, calculatorAPI+".Redo", nil, &out)
 	return out, err
 }
 

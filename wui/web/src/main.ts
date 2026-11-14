@@ -195,6 +195,13 @@ document.addEventListener("keydown", (event) => {
 		if (!(target.role === "tab" && target.getAttribute("aria-selected") === "true")) return;
 	}
 	const name = keyName(event);
+	// Undo and Redo, the daemon's (a field keeps them for its own text, above)
+	if (name === "Ctrl+z" || name === "Ctrl+y") {
+		event.preventDefault();
+		if (name === "Ctrl+z" && !event.shiftKey) undo();
+		else redo();
+		return;
+	}
 	if (name === "Ctrl+c" && !window.getSelection()?.toString()) {
 		copy();
 		event.preventDefault();
@@ -226,6 +233,22 @@ function copy(): void {
 		() => toast("Copied " + state?.display),
 		() => toast("The browser keeps the clipboard"),
 	);
+}
+
+// undo and redo ask the daemon to take back the last change and to make it
+// again: one history for every renderer.
+function undo(): void {
+	call((c) => c.Undo());
+}
+
+function redo(): void {
+	call((c) => c.Redo());
+}
+
+for (const [id, run] of [["undo", undo], ["redo", redo]] as const) {
+	const button = $<HTMLButtonElement>(id);
+	button.addEventListener("mousedown", (event) => event.preventDefault()); // the keys stay with the keypad
+	button.addEventListener("click", run);
 }
 
 // --- the settings -------------------------------------------------------------
@@ -303,6 +326,8 @@ function render(next: State): void {
 	lastNotice = next.notice ?? "";
 
 	$<HTMLInputElement>("grouping").checked = next.settings.grouping;
+	$<HTMLButtonElement>("undo").disabled = !next.canUndo;
+	$<HTMLButtonElement>("redo").disabled = !next.canRedo;
 	$<HTMLInputElement>("show-tape").checked = !!next.settings.tape;
 	$<HTMLInputElement>("advanced").checked = !!next.settings.advanced;
 	$("tax-rate").hidden = !next.settings.advanced; // Office's, while it is shown

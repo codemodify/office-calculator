@@ -271,7 +271,7 @@ into the ledger.
   Today it has only a form.
 - **Adopt framework fixes** as the ledger's rows for this app land.
 - The release list is in ../release-gaps.md (office-calculator's "must"
-  rows): first run (F1), undo/redo in the daemon, one key table, a
+  rows): first run (F1), undo/redo in the daemon (done 2026-11-14), one key table, a
   user guide and screenshots from VMs, measurements.
 
 ## research done
@@ -394,3 +394,32 @@ comment, the readme and this handover name the folders. No migration.
   sourcemap_test.go checks that no .map is embedded and no script names
   one. The bundle is otherwise byte for byte the same. The stripped
   linux/amd64 WUI is 216 KB smaller.
+
+## Undo and redo in the daemon, 2026-11-14 (release item, the owner's 0.0.1 list of 2026-11-13)
+- **Where:** engine/undo.go. The engine's Calculator keeps the history, so office-calculatord holds one for every renderer. calcapi 2.3.0 adds `Undo` and `Redo` (`go generate ./calcapi`: the Go and TypeScript stubs) and `State.CanUndo` and `State.CanRedo`. The service's Undo and Redo are ordinary changes: told to every renderer and saved. Nothing happens when there is nothing to take back, and no error comes back.
+- **What a step is:** every public mutator of the engine (Press, Type, SetField, Act, SetMode, Recall, ClearTape, SetSettings) runs through `do`.
+  - A step is recorded only when the calculator changed: the fingerprint is State (but Notice, Clients, Settings.Tape, CanUndo and CanRedo) plus Save, as JSON. The fingerprint after each change is cached.
+  - Digits, `.`, `00`, `000` and A-F typed one after another in a tab are one step (the entry). One field's keystrokes are one step: the TUI tells every keystroke through OnChange. A pasted text is one step.
+  - Not steps: "Show tape" (a view, kept as it is when a step is undone) and the rates the daemon fetched (Currency's snapshot leaves out date, source and fetched). SetRates and Restore don't record a step; they drop the cached fingerprint, and Restore forgets the history.
+  - Advanced and the tab shown are steps: they are the calculator's mode.
+  - A change after an Undo forgets the redo. At most 100 steps (`maxUndo`). The history is not kept across a restart.
+- **How:** a step is a snapshot closure: each tab's `snapshot() func()` (a new method of the Tab and formTab interfaces) copies its mutable fields, with slices and maps cloned. Numbers and big.Ints are never changed in place, so a copy of the pointer's value is enough. Expression's `memo` hook carries Math's fraction view (`mathView.as`).
+  - Save was not enough to build snapshots from: it leaves out what is typed.
+  - Replaying the operations was rejected: tape times come from the clock, and rates are fetched.
+  - The fingerprint puts back only Currency's notice and toldNoRates: Fill uses them up. A full snapshot/restore there would hide a lossy snapshot from the walk test (found by mutation).
+- **Framework:** goframework has no undo module. The text widgets' histories are private, and office-shared, media-player-image and comms-mail each wrote their own. Ledger R214 asks for a small generic `History[T]`; engine/undo.go is tagged R214.
+- **Keys (for the owner's review; the app had none for undo):**
+  - Undo: Ctrl+Z. Redo: Ctrl+Shift+Z and Ctrl+Y, in all three UIs.
+  - The same keys already undo and redo text in goframework's TextField, TextArea and the terminal's Input (R104), which the calculator's panels and the tax rate field use. A field with the focus keeps them for its own text (the GUI's and TUI's widgets keep the keys even with nothing to undo; the page leaves a field's keys to the browser).
+  - TUI: `app.Bind("app.suspend")`, so Ctrl+Z is Undo and the TUI has no suspend key, as commander-tui. The commands are `edit.undo` and `edit.redo`, put last in the key hints: at 110 columns with Advanced on they don't fit and are the ones cut, not Quit or 1,000.
+  - GUI: Undo and Redo buttons start the settings row, no focus, enabled from CanUndo and CanRedo, with tips that name the keys. The keys are in view.key, which hears only keys nothing else took.
+  - WUI: `#undo` and `#redo` buttons start the settings row (disabled until the state allows), and the keys are in the document keydown after the isField check. The committed bundle was first checked to rebuild byte for byte (esbuild, app-client-typescript 9f36d67), then rebuilt with web/build.sh (tsc passes).
+- **Tests:**
+  - engine: TestUndoEntriesAndOperations, -ForgetsRedoOnAChange, -SkipsWhatChangesNothing, -MemoryTapeAndClear, -TabsAndSettings, -FieldIsOneStep, -KeepsTheFetchedRates, -RatesSetByHand, -IsBounded, TestRestoreForgetsTheHistory, and TestUndoWalksBackEveryTab: 60 seeds × 90 random changes in every tab, then every step undone and redone, each compared with the fingerprint recorded at that step.
+  - Mutations caught: Programmer's tokens, Tax's lines, Financial's values, Dates' map aliased, Office's whole struct, Math's view, the solver's values, the current tab, Currency's manual map aliased.
+  - service: TestUndoAndRedo (told to every renderer, a text one step, none after a restart).
+  - e2e: TestOneHistoryForEveryRenderer, the contract across two renderers on the real daemon. The web renderer undoes what the terminal typed, the terminal redoes, a change forgets the redo, a restarted daemon has no history.
+  - gui and tui: TestUndoAndRedo (keys, buttons and hints; Ctrl+Z in a field leaves the calculator alone; Quit still on the TUI's line).
+  - wui/internal/frontend: TestUndoAndRedo (the buttons, and in the bundle the keys, the calls and the disabled state).
+- **Checks:** `go test -race ./...` all pass; vet on linux, windows, darwin and freebsd is clean. Size (footprint-apps --update): daemon 11.20 MB (+33 kB), GUI 15.96 (+4 kB), TUI 9.57, WUI 9.41 (+4 kB).
+- **Not run:** a browser round of the page's buttons and keys (the coordinator's desk VM; calc.mjs could click #undo and #redo and press Ctrl+Z, Ctrl+Y). The GUI and TUI were only driven headless; no UI was launched.

@@ -28,7 +28,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub -typescript ../wui/web/src/calcapi.ts -client app-client-typescript -states Calculator=CalculatorStates Calculator
 
 // Version is the API's version.
-const Version = "2.2.0"
+const Version = "2.3.0"
 
 // SocketName is the daemon's Unix socket's name in the user's runtime
 // folder (goframework.io/vfs-source-disk's UserPlaces for
@@ -69,6 +69,18 @@ type Calculator interface {
 	ClearTape(ctx context.Context) (State, error)
 	// SetSettings changes how numbers are shown and angles read.
 	SetSettings(ctx context.Context, settings Settings) (State, error)
+	// Undo takes back the last change, in every renderer: a key (the
+	// digits of a number typed one after another are one change), a text
+	// typed, a field (its keystrokes one change), an action, a tab shown,
+	// the memory, a tape line recalled, the tape cleared, the settings
+	// (but "Show tape", a view). The rates the daemon fetched are never
+	// taken back. Nothing happens when there is nothing to undo
+	// (State.CanUndo). The history lasts as long as the daemon runs.
+	Undo(ctx context.Context) (State, error)
+	// Redo makes again the change Undo took back; nothing when there is
+	// none (State.CanRedo): a change after an Undo forgets what Redo would
+	// have made again.
+	Redo(ctx context.Context) (State, error)
 	// Evaluate works out an expression on its own, leaving the calculator
 	// as it is: for scripts.
 	Evaluate(ctx context.Context, expression string) (Result, error)
@@ -170,6 +182,10 @@ type State struct {
 	Tape []Entry `json:"tape"`
 	// Settings are the settings in force.
 	Settings Settings `json:"settings"`
+	// CanUndo says Undo has a change to take back, CanRedo that Redo has
+	// one to make again: for a renderer's Undo and Redo controls.
+	CanUndo bool `json:"canUndo,omitempty"`
+	CanRedo bool `json:"canRedo,omitempty"`
 	// Clients is how many renderers show this calculator now.
 	Clients int `json:"clients"`
 }

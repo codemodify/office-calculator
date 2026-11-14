@@ -86,3 +86,31 @@ func TestStatesFollowTheChanges(t *testing.T) {
 		}
 	}
 }
+
+// Undo and Redo are the daemon's, one history for every renderer: each
+// told, a fetched rate never taken back, nothing kept across a restart.
+func TestUndoAndRedo(t *testing.T) {
+	ctx := context.Background()
+	var told []calcapi.State
+	calculator := New(engine.Saved{}, func(state calcapi.State) { told = append(told, state) }, nil)
+	if state, _ := calculator.Undo(ctx); state.CanUndo || state.CanRedo || state.Display != "0" {
+		t.Fatalf("nothing to undo: %+v", state)
+	}
+	calculator.Type(ctx, "12+3=") // a text typed is one step
+	calculator.Press(ctx, calcapi.KeyMemAdd)
+	state, _ := calculator.Undo(ctx)
+	if state.Memory != "" || state.Display != "15" || !state.CanUndo || !state.CanRedo || told[len(told)-1].Memory != "" {
+		t.Fatalf("M+ undone, told: %+v", state)
+	}
+	if state, _ = calculator.Undo(ctx); state.Display != "0" || len(state.Tape) != 0 || state.CanUndo {
+		t.Fatalf("the text undone whole: %q, %d tape lines", state.Display, len(state.Tape))
+	}
+	calculator.Redo(ctx)
+	state, _ = calculator.Redo(ctx)
+	if state.Display != "15" || state.Memory != "15" || state.CanRedo || told[len(told)-1].Memory != "15" {
+		t.Fatalf("redone: %+v", state)
+	}
+	if state, _ := restart(t, calculator).State(ctx); state.CanUndo || state.CanRedo {
+		t.Fatal("the history kept across a restart")
+	}
+}

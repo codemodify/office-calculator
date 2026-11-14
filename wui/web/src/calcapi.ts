@@ -130,6 +130,8 @@ export interface State {
 	grandTotal: string;
 	tape: Entry[] | null;
 	settings: Settings;
+	canUndo?: boolean;
+	canRedo?: boolean;
 	clients: number;
 }
 
@@ -143,7 +145,7 @@ export interface Table {
 }
 
 export const CalculatorAPI = "github.com/codemodify/office-calculator/calcapi.Calculator";
-export const CalculatorVersion = "2.2.0";
+export const CalculatorVersion = "2.3.0";
 
 export interface Calculator {
 	Act(input: ActionInput, options?: CallOptions): Promise<State>;
@@ -152,11 +154,13 @@ export interface Calculator {
 	Modes(options?: CallOptions): Promise<Mode[] | null>;
 	Press(input: string, options?: CallOptions): Promise<State>;
 	Recall(input: number, options?: CallOptions): Promise<State>;
+	Redo(options?: CallOptions): Promise<State>;
 	SetField(input: FieldValue, options?: CallOptions): Promise<State>;
 	SetMode(input: string, options?: CallOptions): Promise<State>;
 	SetSettings(input: Settings, options?: CallOptions): Promise<State>;
 	State(options?: CallOptions): Promise<State>;
 	Type(input: string, options?: CallOptions): Promise<State>;
+	Undo(options?: CallOptions): Promise<State>;
 }
 
 // newCalculator returns a Calculator whose methods call the side that offers it.
@@ -169,11 +173,13 @@ export function newCalculator(caller: Caller): Calculator {
 		Modes: (options?: CallOptions) => caller.call(CalculatorAPI + ".Modes", {}, "value", options) as Promise<Mode[] | null>,
 		Press: (input: string, options?: CallOptions) => caller.call(CalculatorAPI + ".Press", { value: input }, "value", options) as Promise<State>,
 		Recall: (input: number, options?: CallOptions) => caller.call(CalculatorAPI + ".Recall", { value: input }, "value", options) as Promise<State>,
+		Redo: (options?: CallOptions) => caller.call(CalculatorAPI + ".Redo", {}, "value", options) as Promise<State>,
 		SetField: (input: FieldValue, options?: CallOptions) => caller.call(CalculatorAPI + ".SetField", { value: input }, "value", options) as Promise<State>,
 		SetMode: (input: string, options?: CallOptions) => caller.call(CalculatorAPI + ".SetMode", { value: input }, "value", options) as Promise<State>,
 		SetSettings: (input: Settings, options?: CallOptions) => caller.call(CalculatorAPI + ".SetSettings", { value: input }, "value", options) as Promise<State>,
 		State: (options?: CallOptions) => caller.call(CalculatorAPI + ".State", {}, "value", options) as Promise<State>,
 		Type: (input: string, options?: CallOptions) => caller.call(CalculatorAPI + ".Type", { value: input }, "value", options) as Promise<State>,
+		Undo: (options?: CallOptions) => caller.call(CalculatorAPI + ".Undo", {}, "value", options) as Promise<State>,
 	};
 }
 
@@ -200,11 +206,13 @@ export interface CalculatorImplementation {
 	Modes(context: HandlerContext): Promise<Mode[] | null> | Mode[] | null;
 	Press(input: string, context: HandlerContext): Promise<State> | State;
 	Recall(input: number, context: HandlerContext): Promise<State> | State;
+	Redo(context: HandlerContext): Promise<State> | State;
 	SetField(input: FieldValue, context: HandlerContext): Promise<State> | State;
 	SetMode(input: string, context: HandlerContext): Promise<State> | State;
 	SetSettings(input: Settings, context: HandlerContext): Promise<State> | State;
 	State(context: HandlerContext): Promise<State> | State;
 	Type(input: string, context: HandlerContext): Promise<State> | State;
+	Undo(context: HandlerContext): Promise<State> | State;
 }
 
 // implementCalculator offers implementation as Calculator, to the side that calls it.
@@ -219,11 +227,13 @@ export function implementCalculator(implementation: CalculatorImplementation): I
 			Modes: { input: false, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Modes(context) },
 			Press: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Press(input as string, context) },
 			Recall: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Recall(input as number, context) },
+			Redo: { input: false, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Redo(context) },
 			SetField: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.SetField(input as FieldValue, context) },
 			SetMode: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.SetMode(input as string, context) },
 			SetSettings: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.SetSettings(input as Settings, context) },
 			State: { input: false, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.State(context) },
 			Type: { input: true, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Type(input as string, context) },
+			Undo: { input: false, result: "value", call: (input: unknown, stream: unknown, context: HandlerContext) => implementation.Undo(context) },
 		},
 	};
 }

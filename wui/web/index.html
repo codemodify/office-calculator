@@ -161,6 +161,7 @@
       border-radius: 7px; padding: 3px 10px; cursor: pointer;
     }
     .settings button:hover { background: var(--key-hover); }
+    .settings button:disabled { opacity: 0.45; cursor: default; background: var(--key); }
 
     .ended { max-width: 520px; margin: 48px auto; }
     .ended h2 { font-size: 18px; margin: 0 0 8px; }
@@ -204,6 +205,8 @@
       <div class="keypad" id="keypad"></div>
       <div class="panel" id="panel" hidden></div>
       <div class="settings">
+        <button type="button" id="undo" title="Take back the last change (Ctrl+Z)" disabled>Undo</button>
+        <button type="button" id="redo" title="Make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)" disabled>Redo</button>
         <label title="Show the tape beside the calculator"><input type="checkbox" id="show-tape"> Show tape</label>
         <label title="Show every tab, or Simple alone"><input type="checkbox" id="advanced"> Advanced</label>
         <label><input type="checkbox" id="grouping" checked> 1,000 separators</label>

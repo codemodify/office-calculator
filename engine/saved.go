@@ -100,6 +100,7 @@ func (thisRef *Calculator) Restore(saved Saved) {
 	if thisRef.shown(saved.Mode) {
 		thisRef.current = saved.Mode
 	}
+	thisRef.forget() // a calculator restored starts its history anew
 }
 
 // Encode writes a number exactly, for keeping: "r:1/3", "f:1.4142135623730951".

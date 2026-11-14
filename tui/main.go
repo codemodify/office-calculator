@@ -14,7 +14,9 @@
 // The keys are the tab's
 // keypad's (calcapi.Keypad): the digits and operators as typed, Enter for
 // =, Backspace, Escape for AC, Delete for CE, Ctrl+R, Ctrl+P, Ctrl+Q,
-// Ctrl+L for the memory, and the tab's own; text pasted is typed in. A
+// Ctrl+L for the memory, and the tab's own; text pasted is typed in.
+// Ctrl+Z is Undo, Ctrl+Y (or Ctrl+Shift+Z) Redo, the daemon's, for every
+// renderer (in a field, its own text's; no key suspends the program). A
 // tab's form (calcapi.Panel) is reached with Tab, its fields committed by
 // Enter or by leaving them (a second Enter, or Ctrl+Enter, presses the
 // section's primary button), Escape going back to the keypad; a table's
@@ -197,6 +199,16 @@ func (thisRef *view) build() ui.Widget {
 		thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = on })
 		thisRef.display.Focus()
 	})
+	// Undo and Redo are the daemon's, one history for every renderer;
+	// Ctrl+Z is Undo here, not terminal-ui's suspend (app.suspend has no
+	// key); a field with the focus keeps the keys for its own text
+	thisRef.app.Bind("app.suspend")
+	thisRef.app.AddCommand(ui.Command{Name: "edit.undo", Title: "Undo", Keys: []string{"ctrl+z"}, Run: func() {
+		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Undo(ctx); return err })
+	}})
+	thisRef.app.AddCommand(ui.Command{Name: "edit.redo", Title: "Redo", Keys: []string{"ctrl+y", "ctrl+shift+z"}, Run: func() {
+		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Redo(ctx); return err })
+	}})
 	thisRef.app.AddCommand(ui.Command{Name: "tape.clear", Title: "Clear tape", Keys: []string{"ctrl+k"}, Run: func() {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.ClearTape(ctx); return err })
 	}})
@@ -292,9 +304,10 @@ func (thisRef *view) showModes(ids []string) {
 	thisRef.tabs.SetHidden(len(modes) < 2)
 	// the tabs' and Office's tax rate's keys, while they are shown
 	if len(modes) < 2 {
-		thisRef.hints.SetCommands("value.copy", "tape.clear", "settings.grouping", "app.quit")
+		thisRef.hints.SetCommands("value.copy", "tape.clear", "settings.grouping", "app.quit", "edit.undo", "edit.redo")
 	} else {
-		thisRef.hints.SetCommands("mode.next", "value.copy", "tape.clear", "settings.tax", "settings.grouping", "app.quit")
+		// Undo and Redo last: where the line is too short they go first
+		thisRef.hints.SetCommands("mode.next", "value.copy", "tape.clear", "settings.tax", "settings.grouping", "app.quit", "edit.undo", "edit.redo")
 	}
 }
 

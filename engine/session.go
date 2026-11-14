@@ -24,6 +24,8 @@ type Calculator struct {
 	// value carries to the next tab only once the person changed it.
 	arrived   Number
 	arrivedOK bool
+	// history is Undo's and Redo's (undo.go).
+	history history
 }
 
 // tabMakers make the tabs, in their order.
@@ -85,8 +87,15 @@ func (thisRef *Calculator) shown(id string) bool {
 
 // SetMode shows another tab; a finished value (a result, a total) goes
 // with it, what is being typed stays in its tab for when it is shown
-// again. False for a tab that is not, or is not shown now (Shown).
+// again. False for a tab that is not, or is not shown now (Shown). A step
+// of the history.
 func (thisRef *Calculator) SetMode(id string) bool {
+	shown := false
+	thisRef.do("", func() { shown = thisRef.setMode(id) })
+	return shown
+}
+
+func (thisRef *Calculator) setMode(id string) bool {
 	if !thisRef.shown(id) {
 		return false
 	}
@@ -117,8 +126,17 @@ func (thisRef *Calculator) unchanged(value Number) bool {
 
 // Press presses a key of the tab shown, or of every tab's (the memory, GT,
 // the decimals, the rounding, the angles). A key that does nothing where
-// it is pressed is ignored.
+// it is pressed is ignored. A step of the history; the digits of a number
+// typed one after another are one.
 func (thisRef *Calculator) Press(key string) {
+	group := ""
+	if entryKey(key) {
+		group = "entry:" + thisRef.current
+	}
+	thisRef.do(group, func() { thisRef.press(key) })
+}
+
+func (thisRef *Calculator) press(key string) {
 	tab := thisRef.tab()
 	if tab.Press(key) {
 		return
@@ -163,14 +181,27 @@ func (thisRef *Calculator) Press(key string) {
 }
 
 // Type types text into the tab shown, as pasted; false where it holds what
-// the tab does not take.
-func (thisRef *Calculator) Type(text string) bool { return thisRef.tab().Type(text) }
+// the tab does not take. A step of the history, the whole text one.
+func (thisRef *Calculator) Type(text string) bool {
+	typed := false
+	thisRef.do("", func() { typed = thisRef.tab().Type(text) })
+	return typed
+}
 
-// SetField sets a field of the tab shown's panel.
-func (thisRef *Calculator) SetField(id, value string) error { return thisRef.tab().SetField(id, value) }
+// SetField sets a field of the tab shown's panel. A step of the history;
+// one field set again and again (as it is typed) is one.
+func (thisRef *Calculator) SetField(id, value string) error {
+	var err error
+	thisRef.do("field:"+thisRef.current+":"+id, func() { err = thisRef.tab().SetField(id, value) })
+	return err
+}
 
-// Act runs an action of the tab shown's panel.
-func (thisRef *Calculator) Act(id string, index int) error { return thisRef.tab().Act(id, index) }
+// Act runs an action of the tab shown's panel. A step of the history.
+func (thisRef *Calculator) Act(id string, index int) error {
+	var err error
+	thisRef.do("", func() { err = thisRef.tab().Act(id, index) })
+	return err
+}
 
 // SetRates gives Currency the rates the daemon fetched: each currency's
 // units to the euro (the ECB's reference rates), of the date given.
@@ -179,30 +210,36 @@ func (thisRef *Calculator) SetRates(date, source string, rates map[string]string
 		SetRates(date, source string, rates map[string]string)
 	}); ok {
 		taker.SetRates(date, source, rates)
+		thisRef.history.was = "" // no step: the rates come from outside
 	}
 }
 
 // Recall puts a tape line's result into what is typed in the tab shown.
+// A step of the history.
 func (thisRef *Calculator) Recall(index int) bool {
 	if index < 0 || index >= len(thisRef.core.tape) {
 		return false
 	}
-	thisRef.tab().Take(thisRef.core.tape[index].value)
+	thisRef.do("", func() { thisRef.tab().Take(thisRef.core.tape[index].value) })
 	return true
 }
 
-// ClearTape forgets the tape, and the grand total with it.
+// ClearTape forgets the tape, and the grand total with it. A step of the
+// history: Undo brings them back.
 func (thisRef *Calculator) ClearTape() {
-	thisRef.core.tape, thisRef.core.grandTotal = nil, Int(0)
+	thisRef.do("", func() { thisRef.core.tape, thisRef.core.grandTotal = nil, Int(0) })
 }
 
 // SetSettings changes the settings. Advanced turned off shows Simple, as
-// SetMode would (each tab's work kept for when it is shown again).
+// SetMode would (each tab's work kept for when it is shown again). A step
+// of the history, but for "Show tape" alone (a view).
 func (thisRef *Calculator) SetSettings(settings calcapi.Settings) {
-	thisRef.core.setSettings(settings)
-	if !thisRef.shown(thisRef.current) {
-		thisRef.SetMode(calcapi.ModeSimple)
-	}
+	thisRef.do("", func() {
+		thisRef.core.setSettings(settings)
+		if !thisRef.shown(thisRef.current) {
+			thisRef.setMode(calcapi.ModeSimple)
+		}
+	})
 }
 
 // Settings are the settings in force.
@@ -218,6 +255,8 @@ func (thisRef *Calculator) State() calcapi.State {
 		Display:    "0",
 		Indicators: core.indicators(),
 		GrandTotal: core.Format(core.grandTotal),
+		CanUndo:    thisRef.CanUndo(),
+		CanRedo:    thisRef.CanRedo(),
 		Tape:       make([]calcapi.Entry, 0, len(core.tape)),
 		Settings:   core.settings,
 	}

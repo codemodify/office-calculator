@@ -51,6 +51,7 @@ func newMath(core *Core) Tab {
 	view := &mathView{core: core, tab: tab}
 	tab.keys = view.key
 	tab.fill = view.fill
+	tab.memo = view.snapshot
 	tab.panel = &solver{core: core, equation: "quadratic", values: map[string]string{}}
 	return tab
 }

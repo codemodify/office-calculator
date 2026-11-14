@@ -42,6 +42,8 @@ type view struct {
 	showTape *widgets.Checkbox
 	advanced *widgets.Checkbox
 	grouping *widgets.Checkbox
+	undo     *widgets.Button
+	redo     *widgets.Button
 	taxRate  *widgets.TextField
 	taxRow   widget.Component // Office's tax rate, while Office is shown
 	lines    []calcapi.Entry
@@ -190,10 +192,19 @@ func (thisRef *view) build() widget.Component {
 	// renderer, until the daemon stops
 	thisRef.advanced = widgets.NewCheckbox("Advanced", false, nil)
 	thisRef.advanced.OnInput = func(on bool) { thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = on }) }
+	// Undo and Redo are the daemon's, one history for every renderer
+	thisRef.undo = widgets.NewButton("Undo", thisRef.undoLast)
+	thisRef.undo.Tip = "Take back the last change (Ctrl+Z)"
+	thisRef.redo = widgets.NewButton("Redo", thisRef.redoLast)
+	thisRef.redo.Tip = "Make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)"
+	for _, button := range []*widgets.Button{thisRef.undo, thisRef.redo} {
+		button.SetWantsFocus(false) // the keyboard stays with the keypad
+		button.SetEnabled(false)
+	}
 	taxRow := widgets.NewRow(widgets.NewLabel("Office tax %"), taxBox)
 	taxRow.WithAlign(layout.AlignCenter)
 	thisRef.taxRow = taxRow
-	settings := widgets.NewRow(thisRef.showTape, thisRef.advanced, thisRef.grouping, widgets.NewStretch(), taxRow)
+	settings := widgets.NewRow(thisRef.undo, thisRef.redo, thisRef.showTape, thisRef.advanced, thisRef.grouping, widgets.NewStretch(), taxRow)
 	settings.WithAlign(layout.AlignCenter)
 
 	thisRef.settings = settings
@@ -385,6 +396,12 @@ func (thisRef *view) show(state calcapi.State) {
 	}
 	thisRef.tape.Invalidate()
 	thisRef.grouping.SetChecked(state.Settings.Grouping)
+	if thisRef.undo.Enabled() != state.CanUndo {
+		thisRef.undo.SetEnabled(state.CanUndo)
+	}
+	if thisRef.redo.Enabled() != state.CanRedo {
+		thisRef.redo.SetEnabled(state.CanRedo)
+	}
 	if !thisRef.taxRate.Focused() {
 		thisRef.taxRate.SetText(state.Settings.TaxRate)
 	}
@@ -419,9 +436,11 @@ func (thisRef *view) entryTag(line calcapi.Entry) string {
 // key is a key pressed that nothing in the window took: a tab's keys
 // (Alt with a digit, Ctrl+Alt with one) show it, Ctrl+Tab and
 // Ctrl+Shift+Tab the next and the previous; Ctrl+C copies the value,
-// Ctrl+V types the clipboard's text; the rest are the tab's keypad's, as
-// calcapi.Key.Keys writes them. The tape and Advanced have no key, only
-// their boxes (the owner, 2026-11-13).
+// Ctrl+V types the clipboard's text; Ctrl+Z is Undo, Ctrl+Shift+Z and
+// Ctrl+Y Redo (a text field with the focus takes them first, for its own
+// text); the rest are the tab's keypad's, as calcapi.Key.Keys writes them.
+// The tape and Advanced have no key, only their boxes (the owner,
+// 2026-11-13).
 func (thisRef *view) key(e widget.KeyEvent) bool {
 	for _, mode := range thisRef.modes {
 		if slices.ContainsFunc(mode.Keys, e.Matches) {
@@ -440,10 +459,24 @@ func (thisRef *view) key(e widget.KeyEvent) bool {
 	case e.Matches("ctrl+v"):
 		text := platform.ClipboardGet()
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Type(ctx, text); return err })
+	case e.Matches("ctrl+z"):
+		thisRef.undoLast()
+	case e.Matches("ctrl+shift+z"), e.Matches("ctrl+y"):
+		thisRef.redoLast()
 	default:
 		return thisRef.pressBound(e.Matches)
 	}
 	return true
+}
+
+// undoLast and redoLast ask the daemon to take back the last change and
+// to make it again.
+func (thisRef *view) undoLast() {
+	thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Undo(ctx); return err })
+}
+
+func (thisRef *view) redoLast() {
+	thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Redo(ctx); return err })
 }
 
 // typed is a character typed that nothing in the window took.

@@ -113,6 +113,15 @@ You can also type the functions by name (`sqrt sin cos tan ln log`) and
 `pi`, or paste a whole expression. Clicking a tape line puts its exact
 result back into the expression. Each UI also has:
 
+- undo and redo: `Ctrl+Z`, and `Ctrl+Shift+Z` or `Ctrl+Y`, with the
+  Undo and Redo buttons in the GUI and the web page. The daemon keeps one
+  history for every UI, while it runs: a key (the digits of a number
+  typed one after another are one step), a pasted text, a form's field
+  (its keystrokes one step), an action, a tab, Advanced, the memory, a
+  recalled tape line, Clear tape, the settings. "Show tape" and the
+  rates fetched from the ECB are never taken back. In a text field the
+  keys undo its own text. The TUI has no suspend key, since `Ctrl+Z` is
+  Undo there;
 - copy the value: `c` in the TUI, `Ctrl+C` in the others;
 - the tape is hidden until you ask for it with the "Show tape" box (no
   key); it is a setting, so it shows in every UI and stays as you left it;

@@ -186,6 +186,72 @@ func TestTwoRenderersOneCalculator(t *testing.T) {
 	}
 }
 
+// TestOneHistoryForEveryRenderer: Undo and Redo are office-calculatord's,
+// so a key pressed in one renderer is taken back from another, and each
+// sees it; the history ends with the daemon.
+func TestOneHistoryForEveryRenderer(t *testing.T) {
+	binary, places, port := apptest.Build(t, "../daemon"), apptest.NewPlaces(t), apptest.Address(t)
+	socket, websocket, first := daemon(t, binary, places, port)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	terminal := connect(t, ctx, socket, "", "terminal")
+	web := connect(t, ctx, websocket, readToken(t, places), "web")
+	terminal.wait(t, "two renderers", func(s calcapi.State) bool { return s.Clients == 2 })
+
+	for _, key := range []string{"4", "2", "+", "8", "="} {
+		if _, err := terminal.calculator.Press(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := terminal.calculator.Press(ctx, calcapi.KeyMemAdd); err != nil {
+		t.Fatal(err)
+	}
+	web.wait(t, "the web sees 50 in the memory", func(s calcapi.State) bool { return s.Memory == "50" && s.CanUndo && !s.CanRedo })
+	// the web takes back M+ and =, the terminal sees it
+	for range 2 {
+		if _, err := web.calculator.Undo(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	terminal.wait(t, "the terminal sees the undo", func(s calcapi.State) bool {
+		return s.Memory == "" && !s.Evaluated && s.Expression == "42 + 8" && len(s.Tape) == 0 && s.CanRedo
+	})
+	// the terminal makes = again
+	if _, err := terminal.calculator.Redo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	web.wait(t, "the web sees the redo", func(s calcapi.State) bool { return s.Evaluated && s.Display == "50" && len(s.Tape) == 1 && s.CanRedo })
+	// a change forgets what Redo would have made again
+	if _, err := web.calculator.Press(ctx, calcapi.KeyClear); err != nil {
+		t.Fatal(err)
+	}
+	terminal.wait(t, "the redo forgotten", func(s calcapi.State) bool { return !s.CanRedo && s.Display == "0" })
+
+	// the history is the run's: a new daemon has none
+	if err := first.Stop(); err != nil {
+		t.Fatalf("stopping the daemon: %v", err)
+	}
+	terminal.wait(t, "the terminal's connection ends", func(calcapi.State) bool {
+		_, err := terminal.calculator.State(ctx)
+		return err != nil
+	})
+	daemon(t, binary, places, port)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		state, err := web.calculator.State(ctx)
+		if err == nil {
+			if state.CanUndo || state.CanRedo || len(state.Tape) != 1 {
+				t.Fatalf("after the restart: can undo %v, redo %v, %d tape lines", state.CanUndo, state.CanRedo, len(state.Tape))
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the web did not connect again: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // TestASecondDaemonEndsWith3: a second office-calculatord for the same user
 // says so and ends with 3 (app-plugin's ensure.ExitAnother), which the
 // renderers' ensure waits on and the user service is not restarted after

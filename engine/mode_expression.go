@@ -34,6 +34,9 @@ type Expression struct {
 	// keys takes the tab's own keys first (Math's fraction key); nil for
 	// none.
 	keys func(key string) bool
+	// memo is the snapshot of what keys and fill keep of their own (Math's
+	// fraction view); nil for none.
+	memo func() func()
 }
 
 // formTab is a form of a tab: its fields and actions, what it shows.
@@ -43,6 +46,7 @@ type formTab interface {
 	Panel() *calcapi.Panel
 	Save() json.RawMessage
 	Restore(data json.RawMessage)
+	snapshot() func()
 }
 
 // token is a piece of what is typed.

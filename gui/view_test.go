@@ -498,3 +498,46 @@ func TestConnectionStatus(t *testing.T) {
 	thisRef.screen.setLink("", false)
 	wait(t, application, func() bool { return status.Text == "" })
 }
+
+// Undo and Redo: the buttons follow State.CanUndo and CanRedo; Ctrl+Z
+// undoes, Ctrl+Y and Ctrl+Shift+Z redo, with the keyboard on the keypad; a
+// text field with the focus keeps the keys for its own text.
+func TestUndoAndRedo(t *testing.T) {
+	application, window, thisRef := startAs(t, false)
+	if thisRef.undo.Enabled() || thisRef.redo.Enabled() {
+		t.Fatal("Undo or Redo enabled with nothing to undo")
+	}
+	typeText(thisRef, "12+3")
+	thisRef.key(widget.KeyEvent{Key: platform.KeyReturn})
+	wait(t, application, func() bool { return thisRef.state.Evaluated && thisRef.undo.Enabled() && !thisRef.redo.Enabled() })
+
+	thisRef.window.RequestFocus(nil)
+	window.Press(platform.KeyZ, platform.ModCtrl)
+	wait(t, application, func() bool {
+		return !thisRef.state.Evaluated && thisRef.state.Expression == "12 + 3" && thisRef.redo.Enabled()
+	})
+	if !window.ClickComponent(thisRef.undo) {
+		t.Fatal("no Undo button to click")
+	}
+	wait(t, application, func() bool { return thisRef.state.Expression == "12 +" })
+	window.Press(platform.KeyY, platform.ModCtrl)
+	wait(t, application, func() bool { return thisRef.state.Expression == "12 + 3" })
+	window.Press(platform.KeyZ, platform.ModCtrl|platform.ModShift)
+	wait(t, application, func() bool { return thisRef.state.Evaluated && !thisRef.redo.Enabled() })
+
+	// Office's tax rate field has the focus: Ctrl+Z is the field's
+	window.ClickComponent(thisRef.advanced)
+	wait(t, application, func() bool { return thisRef.taxRow.Visible() })
+	alt(thisRef, 1)
+	wait(t, application, func() bool { return thisRef.state.Mode == calcapi.ModeSimple })
+	expression := thisRef.state.Expression
+	thisRef.window.RequestFocus(thisRef.taxRate)
+	window.Press(platform.KeyZ, platform.ModCtrl)
+	for range 20 {
+		application.PumpOnce()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !thisRef.state.Settings.Advanced || thisRef.state.Expression != expression {
+		t.Fatalf("Ctrl+Z in the tax rate field undid the calculator's: advanced %v, %q", thisRef.state.Settings.Advanced, thisRef.state.Expression)
+	}
+}

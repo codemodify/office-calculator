@@ -1,0 +1,13 @@
+{
+  "app": "office-calculator",
+  "programs": [
+    {"name": "office-calculatord", "dir": ".", "package": "./daemon"},
+    {"name": "office-calculator-gui", "dir": ".", "package": "./gui"},
+    {"name": "office-calculator-tui", "dir": ".", "package": "./tui"},
+    {"name": "office-calculator-wui", "dir": ".", "package": "./wui"}
+  ],
+  "tests": [
+    {"dir": ".", "go": "-race ./..."}
+  ],
+  "vm": {"timeout": 600, "screen": [1366, 768]}
+}

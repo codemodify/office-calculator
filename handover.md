@@ -79,6 +79,46 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   move UserPlaces' folders) and other ports (e.g. 50410/50411), as e2e/
   does.
 
+## 2026-11-15: the smoke tests, the pre-try gate (the owner's decision)
+
+**After every change run `go test ./e2e/`** (about 10 s: the smoke's host
+part with the other end-to-end tests). **Before telling anyone the app is
+ready to try, run the full gate:**
+`python3 ~/go/src/goframework.io/tools/pretry.py office-calculator`
+(the race suite, the build as the try folder's build.sh does it, and the
+VM smoke; screenshots, report and verdict in ./pretry-<date>/; its
+docstring is the manual). The smoke is the app's regression test too:
+when a feature lands or a bug is fixed, add its step.
+
+- `e2e/smoke_test.go` (TestSmoke, host, no display): the four programs
+  built as they ship (apptest.Build), fresh folders; the daemon, the web
+  UI's server (its page, app.js, and its /clients WebSocket reaching the
+  daemon as the page's does), the TUI in a pseudo-terminal
+  (`e2e/tty_test.go`: terminal-pty and terminaltest; a copy of
+  comms-chat-lan's, goframework R236 asks apptest for it), the GUI's
+  `--headless` frame. 19 named steps: an expression's result while
+  typing, Enter onto the tape, ≈, Escape, M+, Show tape and Advanced by a
+  click on the TUI's boxes, Alt+2, Office's column, Ctrl+Z/Ctrl+Y,
+  Ctrl+G, the web's keys seen in the TUI, Advanced off, Ctrl+C. Each step
+  is checked in another UI (the web side's state). With SMOKE_OUT set
+  (pretry.py sets it) the TUI's screens are kept as HTML and text, and
+  pretry renders them to PNG in desk's Chromium.
+- `e2e/smoke/smoke.json` (what to build and test) and `e2e/smoke/vm.py`
+  (desk, sway headless at 1366x768, the programs pushed): daemon, GUI in a
+  real window (driven by AT-SPI's names "show tape", "advanced",
+  "1,000 separators", "Undo", "Redo", "Settings", and wtype's keys), TUI
+  in desktop-ui-sample-terminal, WUI in Chromium; 24 steps, every GUI
+  picture checked to fit the screen and not to grow past its first size
+  unless the step grows it on purpose.
+- **Found by the first run (not fixed, for whoever owns gui/):** advanced
+  with the tape on the Programmer tab makes the window **1321x810 on a
+  1366x768 screen** (the keypad's last rows below the screen's edge;
+  vm/gui-tab-7.png); TAX is 875x758, Currency and Science 1311x708. The
+  refit (gui/view.go `refit`, gui/layout.go) does not bound the size by
+  the screen (`Window.Screen` gives it); under sway nothing else does.
+- Times (2026-11-15): go test -race ./... 27-33 s, build 5 s, the VM part
+  about 55 s with desk's start and stop; about 90 s in all.
+
 ## 2026-11-14: the GUI's look, size and title bar (the owner, after using it)
 
 What changed, all in gui/ (the TUI and the web page keep their "Show

@@ -1,0 +1,161 @@
+"""office-calculator's smoke in the desktop VM, run by goframework's
+tools/pretry.py (its docstring says what `s` gives): the daemon, the
+desktop UI in a real window, the terminal UI in a real terminal, the web
+UI in Chromium, one calculator for all of them, as a person uses it in a
+first session. What is done in one UI is checked in another (the web
+page's display and status, read from its document). Every GUI picture
+checks that the window fits the screen and, unless the step grows it on
+purpose, keeps its first size.
+
+Run it with the rest of the gate:
+    python3 ~/go/src/goframework.io/tools/pretry.py office-calculator
+"""
+
+PAGE = "http://127.0.0.1:50111/"
+
+
+def text(page, selector):
+    return page.eval(f"document.querySelector({selector!r})?.textContent ?? null")
+
+
+def smoke(s):
+    me = s.home("me")
+    page = gui = tui = None
+
+    with s.step("daemon starts in an empty home", critical=True):
+        s.program("daemon", "office-calculatord", home=me)
+        s.wait_port(50110)
+    with s.step("web UI's server starts", critical=True):
+        s.program("wui-server", "office-calculator-wui", home=me)
+        s.wait_port(50111)
+    with s.step("web: the page shows the calculator", critical=True):
+        page = s.browser().open(PAGE, 1100, 760)
+        page.wait("the display shows 0 and the keypad is drawn",
+                  "document.querySelector('#display')?.textContent === '0' && document.querySelectorAll('#keypad button').length >= 20")
+        page.shot("main")
+    with s.step("GUI: the window opens at the basic calculator's size", critical=True):
+        gui = s.gui("gui", "office-calculator-gui", home=me)
+        w, h = gui.first
+        s.check(w < 760 and h < 700, "the basic calculator is snug", f"{w}x{h}")
+        gui.dump("main")
+        gui.shot("main")
+    with s.step("TUI: opens in a terminal and connects"):
+        tui = s.terminal("tui", ["office-calculator-tui"], home=me)
+        page.wait("three UIs", "document.querySelector('#status')?.textContent.includes('3 UIs')", timeout=15)
+        tui.shot("main")
+
+    with s.step("GUI: keys typed show the result as it is typed, Enter finishes it"):
+        gui.type("12*(3+4")
+        page.wait("84 while typing", "document.querySelector('#display')?.textContent === '84'")
+        gui.key("Return")
+        page.wait("the expression closed", "document.querySelector('#expression')?.textContent === '12 × (3 + 4) ='")
+        gui.shot("typed")
+    with s.step("TUI: keys typed in the terminal reach the same calculator"):
+        if tui is None:
+            raise AssertionError("no terminal UI (an earlier step failed)")
+        tui.type("7*6")
+        tui.key("Return")
+        page.wait("42", "document.querySelector('#expression')?.textContent === '7 × 6 =' && document.querySelector('#display')?.textContent === '42'")
+        tui.shot("typed")
+    with s.step("web: keys typed in the page; percent as a desk calculator has it"):
+        page.type("100+10%")
+        page.key("Enter")
+        page.wait("110", "document.querySelector('#display')?.textContent === '110'")
+        page.wait("three lines on the tape (hidden)", "document.querySelectorAll('#tape li').length === 3")
+        page.shot("typed")
+    with s.step("GUI: the display shows what the web typed (a screen reader reads it)"):
+        s.wait("110 in the window", lambda: any("110" in t for t in gui.texts()), timeout=8,
+               seen=lambda: [t for t in gui.texts() if any(c.isdigit() for c in t)][:12])
+    with s.step("GUI: Undo takes back the last =, Redo makes it again"):
+        gui.press("Undo")
+        page.wait("not finished", "!document.querySelector('#expression')?.textContent.endsWith('=')")
+        gui.press("Redo")
+        page.wait("finished again", "document.querySelector('#expression')?.textContent === '100 + 10% ='")
+
+    with s.step("GUI: show tape widens the window within the screen, the height kept"):
+        gui.press("show tape")
+        s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100)
+        s.check(gui.size()[1] == gui.first[1], "the height kept", f"{gui.first} -> {gui.size()}")
+        page.wait("the page's box follows", "document.querySelector('#show-tape')?.checked === true")
+        gui.shot("tape", may_grow=True)
+    with s.step("GUI: hiding the tape gives the first size back"):
+        gui.press("show tape")
+        s.wait("the first size", lambda: gui.size() == gui.first, seen=gui.size)
+        gui.shot("tape-hidden")
+    with s.step("GUI: advanced shows the tabs, the window grows within the screen"):
+        gui.press("advanced")
+        s.wait("taller", lambda: gui.size()[1] > gui.first[1])
+        s.wait("the tabs in the window", lambda: gui.find("Office", exact=False), timeout=5)
+        page.wait("the page's tabs", "!document.querySelector('#tabs').hidden && document.querySelectorAll('#tabs button').length === 9")
+        gui.shot("advanced", may_grow=True)
+    with s.step("GUI: advanced and the tape together still fit the screen"):
+        gui.press("show tape")
+        s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100)
+        gui.shot("advanced-tape", may_grow=True)
+    with s.step("GUI: each tab, advanced with the tape, fits the screen"):
+        too_big = []
+        for number in range(2, 10):
+            gui.key(str(number), mods=["alt"])
+            page.wait(f"tab {number}", f"document.querySelectorAll('#tabs button')[{number - 1}]?.getAttribute('aria-selected') === 'true'")
+            try:
+                gui.shot(f"tab-{number}", may_grow=True)
+            except AssertionError as error:
+                too_big.append(str(error))
+        gui.key("1", mods=["alt"])
+        page.wait("Simple again", "document.querySelectorAll('#tabs button')[0]?.getAttribute('aria-selected') === 'true'")
+        s.check(not too_big, "; ".join(too_big))
+    with s.step("GUI: basic again, the first size"):
+        gui.press("show tape")
+        gui.press("advanced")
+        s.wait("the first size", lambda: gui.size() == gui.first, seen=gui.size)
+        page.wait("the page basic", "document.querySelector('#tabs').hidden")
+        gui.shot("basic-again")
+    with s.step("GUI: 1,000 separators off and on"):
+        page.key("Escape")
+        page.type("1234567")
+        page.wait("grouped", "document.querySelector('#display')?.textContent === '1,234,567'")
+        gui.press("1,000 separators")
+        page.wait("not grouped", "document.querySelector('#display')?.textContent === '1234567'")
+        gui.shot("no-separators")
+        gui.press("1,000 separators")
+        page.wait("grouped again", "document.querySelector('#display')?.textContent === '1,234,567'")
+    with s.step("GUI: Settings opens a window of its own within the screen"):
+        gui.press("Settings")
+        s.wait("a second window", lambda: len(gui.windows()) == 2)
+        gui.dump("settings")
+        gui.shot("settings", window="all")
+    with s.step("GUI: Settings › Appearance picks a theme, kept in the calculator's own file"):
+        theme = me.folder / ".config" / "office-calculator" / "office-calculator-gui-theme.json"
+        s.check(not theme.exists(), "no theme file before a pick")
+        picked = gui.find("Adwaita", exact=False)
+        s.check(picked, "a theme named Adwaita in the list", [t for t in gui.texts()][:40])
+        gui.press(picked[0]["name"])
+        s.wait("the theme file written", theme.exists, timeout=8)
+        gui.shot("settings-picked", window="all")
+    with s.step("GUI: closing Settings leaves the calculator"):
+        main_title = gui.windows()[0]["caption"]
+        for w in gui.windows()[1:]:
+            s.session.msg(f"[con_id={w['id']}] kill")
+        s.wait("one window", lambda: len(gui.windows()) == 1)
+        s.check(gui.windows()[0]["caption"] == main_title, "the calculator's window stays", gui.windows()[0]["caption"])
+        gui.shot("after-settings")
+
+    with s.step("web: the page follows a dark colour scheme"):
+        page.dark(True)
+        page.wait("a dark background", "(() => { const c = getComputedStyle(document.body).backgroundColor.match(/[0-9.]+/g).map(Number);"
+                                        " return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 80; })()")
+        page.shot("dark")
+        page.dark(False)
+    with s.step("TUI: Ctrl+C quits, the others go on"):
+        tui.key("c", mods=["ctrl"])
+        s.wait("the terminal UI ended", lambda: not tui.alive() or not tui.windows(), timeout=10)
+        page.wait("two UIs", "document.querySelector('#status')?.textContent.includes('2 UIs')")
+    with s.step("GUI: closing the window ends it, the daemon serves on"):
+        s.session.msg(f"[pid={gui.pid}] kill")
+        s.wait("the GUI ended", lambda: not gui.alive(), timeout=10)
+        page.wait("one UI", "!document.querySelector('#status')?.textContent.includes('UIs')")
+        page.key("Escape")
+        page.type("2+2")
+        page.wait("4", "document.querySelector('#display')?.textContent === '4'")
+    with s.step("web: no console error or uncaught exception all along"):
+        page.check_errors()

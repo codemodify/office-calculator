@@ -79,6 +79,84 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   move UserPlaces' folders) and other ports (e.g. 50410/50411), as e2e/
   does.
 
+## 2026-11-14: the GUI's look, size and title bar (the owner, after using it)
+
+What changed, all in gui/ (the TUI and the web page keep their "Show
+tape" and "Advanced" boxes and Undo/Redo buttons):
+
+- **Light by default, its own theme (goframework R218, owntheme):**
+  gui/settings.go. Until a theme is picked the window's own level of the
+  cascade (`ui.Options.Theme`) is Adwaita (`lightPack`; the framework's
+  light starter where a build has no Adwaita), whatever look.json says
+  (hangar, the owner's, today). Settings is a gear in the title bar that
+  opens a window of its own (`Window.OpenDialogWindow`: the calculator is
+  too small for the page) with Appearance (`owntheme.New`); the pick is
+  kept in ~/.config/office-calculator/office-calculator-gui-theme.json.
+  "Use the shared theme" writes `{}`, and look.json rules from then on
+  (no file: light; a file: what it says; an unreadable one: light, said
+  on stderr). The GUI links desktop-ui-themes-all (as comms-chat-lan,
+  comms-mail and media-player-podcast do), so every look.json theme draws
+  and the page lists every pack: office-calculator-gui 15.96 -> 23.45 MB
+  (footprint baseline updated).
+- **The size (gui/layout.go, `deskLayout`; view.go `refit`):** the main
+  area (display over keys) is the basic calculator's 5 by 6 keys, a key
+  1.9 by 1.45 control heights (so it follows the text scale), never
+  narrower than the title bar, and the same for every tab (a tab with
+  more keys has smaller ones). The window is fitted to it before it shows
+  (`Window.ContentFitSize`, goframework R227, built for this) and its
+  minimum is that size: about 680 by 590 logical pixels at 1x under
+  desktop-ui's frame (the title bar decides the width), was 1240 by 760.
+- **Tape and advanced grow the window, never squeeze the keys:** the tape
+  adds a column on the right, advanced the tab bar over the display,
+  Office's tax rate under the keys and, for a tab with keys and a panel,
+  the panel's column right of the keys (a form-only tab has its form in
+  the keys' place). The window grows by what they need and shrinks back;
+  the minimum follows (lowered first when shrinking). A window the person
+  made larger keeps what they added (the difference between two fits is
+  added). Maximized, full screen or tiled: the size is the desktop's and
+  the content shares it (the main area and the panel take extra width,
+  the keypad extra height; the tape keeps its width). Given less than it
+  needs (a small screen, a compositor holding the size) the tape gives up
+  width first, then the panel, then the main area; both scroll. The
+  window refits when the shown parts, the display's lines (an error, a
+  tab's readouts), the look (a theme, the text scale) or the title bar's
+  width (the frame changing) change. In advanced the window changes width
+  between tabs with and without a panel, and the nine tabs' titles are
+  cut short ("Sim…") where only the main area is under them.
+- **Title bar (comms-mail's shape):** `widgets.NewHeaderBar` with
+  `win.SetTitleBar` and `style.CaptionMerged`: Undo and Redo as icons at
+  its start (`widgets.NewIconButton(style.IconUndo/IconRedo)`, names
+  "Undo"/"Redo", tips with their keys); free space (moves the window);
+  then "show tape", "advanced", "1,000 separators" as toggle push buttons
+  (`Toggle`, `Checked`; lit while on, pressed where a pack has no on
+  face), and the Settings gear. None takes the keyboard. Push buttons, not
+  tool buttons: most packs draw a checked tool button as an unchecked one
+  (goframework R225). Under the desktop's frame the bar is the window's
+  first row. Keys unchanged (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y still await the
+  owner's review).
+- **Checked:** gui/size_test.go (first size under both frames at 1x and
+  2x; tape and advanced grow and shrink with the display and keypad the
+  same size; every tab in advanced; the person's own size kept; maximized
+  kept; title bar icons, names, toggles; every pack in the build: nothing
+  cut, keys at size; light by default and the file's cases; the frame
+  changing refits); `go test -race ./...`; vet on linux, windows, darwin,
+  freebsd. desk VM with real windows (scratchpad driver on goframework's
+  desktop-e2e-rig.py: KWin Wayland, KWin with the X11 backend, sway
+  Wayland, sway X11; look.json hangar): first size 682x587 (KWin), the
+  window's minimum KWin reports equal to it, show tape 682 -> 988 and
+  back, advanced 587 -> 681 tall and back, both together, maximized keeps
+  1600x1200 and restores to the first size; sway shots show Adwaita over
+  hangar, the toggles lit, the undo icon's tooltip. Found and fixed in
+  the VM: under sway the frame gave the title bar caption buttons after
+  the first fit and the gear was cut (now the title bar's width is
+  watched). Not run: Windows and macOS windows (their backends' Resize
+  and size limits exist: SetWindowPos, setContentSize; untested here);
+  KWin's own screenshots (its nested session has no ScreenShot2 here).
+- **Framework:** desktop-ui `Window.ContentFitSize`, `FitToContentSize`
+  (R227). Filed: R225 (checked tool buttons not drawn), R226 (√ drawn as
+  a box by packs whose machine face lacks it: lumen, fluent, hangar, with
+  system fonts on).
+
 ## where it stands (2026-11-11)
 
 - All nine tabs work in all three UIs. All tests pass under `-race`, and

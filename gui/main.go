@@ -22,6 +22,7 @@ import (
 	"goframework.io/cliflags"
 	ui "goframework.io/desktop-ui"
 	_ "goframework.io/desktop-ui-platform-all"
+	_ "goframework.io/desktop-ui-themes-all" // every look the person may have chosen (look.json, Settings › Appearance)
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/terminal"
 )
@@ -76,14 +77,21 @@ func run(given *flags) error {
 	ctx, quit := context.WithCancel(context.Background())
 	defer quit()
 
-	application := ui.New(ui.Options{Headless: given.Headless, AppID: "net.codemodify.office-calculator"})
-	window, err := application.NewWindow(platform.WindowOptions{
-		Title: "office-calculator", Width: 1240, Height: 760, MinWidth: 560, MinHeight: 560,
-	})
+	// the theme: the calculator's own (Settings › Appearance, goframework
+	// R218), light until one is picked (settings.go)
+	themePath := themeFile()
+	theme, err := lightByDefault(themePath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "office-calculator-gui: %s: %v (light is used)\n", themePath, err)
+	}
+	application := ui.New(ui.Options{Headless: given.Headless, AppID: "net.codemodify.office-calculator", Theme: theme, WatchLook: true})
+	// the size is the content's, fitted before the window shows (view.refit)
+	window, err := application.NewWindow(platform.WindowOptions{Title: "office-calculator", Width: 480, Height: 560})
 	if err != nil {
 		return err
 	}
 	view := newView(window)
+	view.themePath = themePath
 	view.calculator = link.Start(ctx, link.Options{
 		Address: address, Name: "desktop", Version: Version, Token: token,
 		Ensure:    given.Daemon == "", // the default address: started when it does not answer (R115)
@@ -93,7 +101,7 @@ func run(given *flags) error {
 		Failed:    func(err error) { application.Post(func() { view.toast(err.Error()) }) },
 	})
 	view.start(ctx)
-	window.SetContent(view.build())
+	view.attach()
 
 	if given.Headless {
 		// a moment for the daemon's state to come
@@ -102,6 +110,8 @@ func run(given *flags) error {
 			application.PumpOnce()
 			time.Sleep(20 * time.Millisecond)
 		}
+		view.refit()
+		application.PumpOnce()
 		if err := window.WritePNG("office-calculator-gui.png"); err != nil {
 			return err
 		}

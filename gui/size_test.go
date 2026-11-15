@@ -1,0 +1,373 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/codemodify/office-calculator/calcapi"
+	ui "goframework.io/desktop-ui"
+	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/widget"
+	"goframework.io/graphics-paint2d"
+)
+
+// settle pumps until the window is fitted to what shows now.
+func settle(t *testing.T, application *ui.Application, window *ui.Window, thisRef *view) {
+	t.Helper()
+	wait(t, application, func() bool {
+		w, h, ok := window.ContentFitSize()
+		return ok && thisRef.fitW == w && thisRef.fitH == h
+	})
+	for range 4 {
+		application.PumpOnce()
+	}
+}
+
+// nameOf is c's accessible name.
+func nameOf(c widget.Component) string {
+	if named, ok := c.(interface{ AccessibleName() string }); ok {
+		return named.AccessibleName()
+	}
+	return ""
+}
+
+// mainArea is the display's and the keypad's sizes, in device pixels.
+func mainArea(thisRef *view) (screen, keypad paint2d.Point) {
+	s, k := thisRef.screen.Bounds(), thisRef.keypad.Bounds()
+	return paint2d.Pt(s.Dx(), s.Dy()), paint2d.Pt(k.Dx(), k.Dy())
+}
+
+// inside reports whether c is laid out with some size inside the window.
+func inside(window *ui.Window, c widget.Component) bool {
+	if !c.Visible() || c.Host() == nil {
+		return false
+	}
+	at := widget.DeviceOrigin(c)
+	b := c.Bounds()
+	box := window.WindowRect()
+	return b.Dx() > 0 && b.Dy() > 0 && at.X >= box.Min.X-0.5 && at.Y >= box.Min.Y-0.5 &&
+		at.X+b.Dx() <= box.Max.X+0.5 && at.Y+b.Dy() <= box.Max.Y+0.5
+}
+
+var frames = []struct {
+	name string
+	deco platform.Decorations
+}{{"the desktop's frame", platform.DecorationsServer}, {"desktop-ui's frame", platform.DecorationsClient}}
+
+// The first size is the basic calculator's, with nothing round it: the
+// window is the content's fitted size, the keypad the basic 5 by 6 keys
+// (or the title bar's width, which is what decides it), far from the
+// 1240 by 760 of before; the window's minimum is that size.
+func TestFirstSizeFitsTheBasicCalculator(t *testing.T) {
+	for _, decorated := range frames {
+		for _, scale := range []float32{1, 2} {
+			application, window, thisRef := startWith(t, false, decorated.deco, scale)
+			settle(t, application, window, thisRef)
+			frame(t, application, window, fmt.Sprintf("gui-first-%d-%v.png", decorated.deco, scale))
+			w, h := window.Size()
+			fw, fh, _ := window.ContentFitSize()
+			if w != fw || h != fh {
+				t.Fatalf("%s %vx: the window is %dx%d, the content fits %dx%d", decorated.name, scale, w, h, fw, fh)
+			}
+			if w > 700 || h > 640 {
+				t.Fatalf("%s %vx: the first size is %dx%d", decorated.name, scale, w, h)
+			}
+			if mw, mh := window.MinSize(); int(mw) != w || int(mh) != h {
+				t.Fatalf("%s %vx: the minimum is %vx%v, the size %dx%d", decorated.name, scale, mw, mh, w, h)
+			}
+			n := thisRef.desk.natural()
+			_, keypad := mainArea(thisRef)
+			if keypad.X < n.mainW-1 || keypad.X > n.mainW+1 || keypad.Y < n.mainH-1 || keypad.Y > n.mainH+1 {
+				t.Fatalf("%s %vx: the keypad is %v, the main area %vx%v", decorated.name, scale, keypad, n.mainW, n.mainH)
+			}
+			for _, c := range []widget.Component{thisRef.undo, thisRef.redo, thisRef.showTape, thisRef.advanced, thisRef.grouping, thisRef.settings} {
+				if !inside(window, c) {
+					t.Fatalf("%s %vx: %s is cut from the title bar", decorated.name, scale, nameOf(c))
+				}
+			}
+		}
+	}
+}
+
+// The tape grows the window by its own width and keeps the main area's
+// size; hiding it gives the window its size back.
+func TestTheTapeGrowsTheWindow(t *testing.T) {
+	for _, decorated := range frames {
+		application, window, thisRef := startWith(t, false, decorated.deco, 1)
+		settle(t, application, window, thisRef)
+		w, h := window.Size()
+		screen, keypad := mainArea(thisRef)
+
+		if !window.ClickComponent(thisRef.showTape) {
+			t.Fatal("no show tape to click")
+		}
+		wait(t, application, func() bool { return thisRef.state.Settings.Tape && thisRef.showTape.Checked })
+		settle(t, application, window, thisRef)
+		frame(t, application, window, fmt.Sprintf("gui-tape-%d.png", decorated.deco))
+		tw, th := window.Size()
+		if tw <= w+100 || th != h {
+			t.Fatalf("%s: the tape gave %dx%d from %dx%d", decorated.name, tw, th, w, h)
+		}
+		if s, k := mainArea(thisRef); s != screen || k != keypad {
+			t.Fatalf("%s: the main area went %v %v from %v %v", decorated.name, s, k, screen, keypad)
+		}
+		if !inside(window, thisRef.tapeSide) {
+			t.Fatalf("%s: the tape is not in the window", decorated.name)
+		}
+
+		window.ClickComponent(thisRef.showTape)
+		wait(t, application, func() bool { return !thisRef.state.Settings.Tape && !thisRef.showTape.Checked })
+		settle(t, application, window, thisRef)
+		if bw, bh := window.Size(); bw != w || bh != h {
+			t.Fatalf("%s: hiding the tape gave %dx%d, was %dx%d", decorated.name, bw, bh, w, h)
+		}
+		if mw, mh := window.MinSize(); int(mw) != w || int(mh) != h {
+			t.Fatalf("%s: the minimum stayed %vx%v", decorated.name, mw, mh)
+		}
+		if s, k := mainArea(thisRef); s != screen || k != keypad {
+			t.Fatalf("%s: the main area went %v %v from %v %v", decorated.name, s, k, screen, keypad)
+		}
+	}
+}
+
+// Advanced grows the window by the tabs and the tax rate, and by the
+// panel for a tab with one, the main area the same in every tab; back to
+// basic gives the window its size back. With the tape too, both add.
+func TestAdvancedGrowsTheWindow(t *testing.T) {
+	application, window, thisRef := startWith(t, false, platform.DecorationsClient, 1)
+	settle(t, application, window, thisRef)
+	w, h := window.Size()
+	screen, keypad := mainArea(thisRef)
+
+	window.ClickComponent(thisRef.advanced)
+	wait(t, application, func() bool { return thisRef.state.Settings.Advanced && thisRef.tabs.Visible() })
+	settle(t, application, window, thisRef)
+	aw, ah := window.Size()
+	if ah <= h || aw != w {
+		t.Fatalf("advanced on Simple gave %dx%d from %dx%d", aw, ah, w, h)
+	}
+	if s, k := mainArea(thisRef); s != screen || k != keypad {
+		t.Fatalf("advanced: the main area went %v %v from %v %v", s, k, screen, keypad)
+	}
+	for index, mode := range thisRef.modes {
+		alt(thisRef, index+1)
+		wait(t, application, func() bool { return thisRef.mode.ID == mode.ID })
+		settle(t, application, window, thisRef)
+		frame(t, application, window, "gui-advanced-"+mode.ID+".png")
+		mw, mh := window.Size()
+		if mw < w || mh <= h {
+			t.Fatalf("%s: the window is %dx%d, smaller than the basic %dx%d", mode.ID, mw, mh, w, h)
+		}
+		if len(mode.Keypad.Rows) > 0 {
+			if _, k := mainArea(thisRef); k != keypad {
+				t.Fatalf("%s: the keypad is %v, the main area's %v", mode.ID, k, keypad)
+			}
+		}
+		if thisRef.state.Panel != nil && len(mode.Keypad.Rows) > 0 && mw <= w {
+			t.Fatalf("%s: its panel did not widen the window (%d)", mode.ID, mw)
+		}
+	}
+
+	window.ClickComponent(thisRef.showTape)
+	wait(t, application, func() bool { return thisRef.state.Settings.Tape })
+	settle(t, application, window, thisRef)
+	frame(t, application, window, "gui-advanced-tape.png")
+	alt(thisRef, 1)
+	wait(t, application, func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
+	settle(t, application, window, thisRef)
+	if _, k := mainArea(thisRef); k != keypad {
+		t.Fatalf("advanced and the tape: the keypad is %v, was %v", k, keypad)
+	}
+	window.ClickComponent(thisRef.showTape)
+	window.ClickComponent(thisRef.advanced)
+	wait(t, application, func() bool { return !thisRef.state.Settings.Tape && !thisRef.state.Settings.Advanced })
+	settle(t, application, window, thisRef)
+	if bw, bh := window.Size(); bw != w || bh != h {
+		t.Fatalf("back to basic gave %dx%d, was %dx%d", bw, bh, w, h)
+	}
+	if s, k := mainArea(thisRef); s != screen || k != keypad {
+		t.Fatalf("basic again: the main area went %v %v from %v %v", s, k, screen, keypad)
+	}
+}
+
+// A window the person made larger keeps what they added; a maximized one
+// keeps the desktop's size, the tape sharing it.
+func TestTheWindowsOwnSize(t *testing.T) {
+	application, window, thisRef := startWith(t, false, platform.DecorationsClient, 1)
+	settle(t, application, window, thisRef)
+	w, h := window.Size()
+	window.SetSize(w+60, h+40)
+	for range 4 {
+		application.PumpOnce()
+	}
+	window.ClickComponent(thisRef.showTape)
+	wait(t, application, func() bool { return thisRef.state.Settings.Tape })
+	settle(t, application, window, thisRef)
+	tw, th := window.Size()
+	window.ClickComponent(thisRef.showTape)
+	wait(t, application, func() bool { return !thisRef.state.Settings.Tape })
+	settle(t, application, window, thisRef)
+	if bw, bh := window.Size(); bw != w+60 || bh != h+40 {
+		t.Fatalf("the person's size %dx%d came back %dx%d (tape: %dx%d)", w+60, h+40, bw, bh, tw, th)
+	}
+
+	window.SetMaximized(true)
+	for range 4 {
+		application.PumpOnce()
+	}
+	if !window.WindowState().Maximized {
+		t.Skip("the offscreen desktop did not maximize")
+	}
+	mw, mh := window.Size()
+	window.ClickComponent(thisRef.showTape)
+	wait(t, application, func() bool { return thisRef.state.Settings.Tape })
+	settle(t, application, window, thisRef)
+	if nw, nh := window.Size(); nw != mw || nh != mh {
+		t.Fatalf("maximized went %dx%d from %dx%d", nw, nh, mw, mh)
+	}
+	if !inside(window, thisRef.tapeSide) {
+		t.Fatal("maximized: the tape is not in the window")
+	}
+}
+
+// The title bar: Undo and Redo are icons with names and tips; the three
+// toggles keep their lowercase labels, are toggles to a screen reader,
+// and light as the daemon says; Settings opens Appearance.
+func TestTheTitleBar(t *testing.T) {
+	application, window, thisRef := startWith(t, false, platform.DecorationsClient, 1)
+	settle(t, application, window, thisRef)
+	if window.TitleBar() != thisRef.head || window.CaptionStyle() != style.CaptionMerged {
+		t.Fatal("the header bar is not the window's merged caption")
+	}
+	for _, button := range []struct {
+		icon style.ToolIcon
+		got  style.ToolIcon
+		name string
+		tip  string
+	}{{style.IconUndo, thisRef.undo.Icon, thisRef.undo.AccessibleName(), thisRef.undo.Tip}, {style.IconRedo, thisRef.redo.Icon, thisRef.redo.AccessibleName(), thisRef.redo.Tip}} {
+		if button.got != button.icon || button.name == "" || button.tip == "" {
+			t.Fatalf("an icon button: icon %v, name %q, tip %q", button.got, button.name, button.tip)
+		}
+	}
+	for label, button := range map[string]interface {
+		widget.Component
+	}{"show tape": thisRef.showTape, "advanced": thisRef.advanced, "1,000 separators": thisRef.grouping} {
+		if nameOf(button) != label {
+			t.Fatalf("a toggle is named %q, want %q", nameOf(button), label)
+		}
+	}
+	if thisRef.showTape.Text != "show tape" || thisRef.advanced.Text != "advanced" || !thisRef.showTape.Toggle || !thisRef.grouping.Toggle {
+		t.Fatalf("the toggles: %q %q", thisRef.showTape.Text, thisRef.advanced.Text)
+	}
+	if !thisRef.grouping.Checked {
+		t.Fatal("1,000 separators is off; the daemon says on")
+	}
+	window.ClickComponent(thisRef.grouping)
+	wait(t, application, func() bool { return !thisRef.state.Settings.Grouping && !thisRef.grouping.Checked })
+	window.ClickComponent(thisRef.grouping)
+	wait(t, application, func() bool { return thisRef.state.Settings.Grouping && thisRef.grouping.Checked })
+	if window.Focus() != nil {
+		t.Fatalf("a title bar button took the keyboard: %T", window.Focus())
+	}
+}
+
+// Under every theme pack in the build the title bar holds its buttons in
+// the window and the main area keeps its size: the window refits as the
+// look changes.
+func TestEveryPack(t *testing.T) {
+	application, window, thisRef := startWith(t, false, platform.DecorationsClient, 1)
+	settle(t, application, window, thisRef)
+	packs := style.ListThemes()
+	if len(packs) < 20 {
+		t.Fatalf("%d packs in the build: desktop-ui-themes-all is not linked", len(packs))
+	}
+	folder := os.Getenv("OFFICE_CALCULATOR_FRAMES")
+	for _, pack := range packs {
+		application.SetTheme(style.ThemeOverride{Pack: pack.Name})
+		thisRef.fitted = ""
+		thisRef.refit()
+		settle(t, application, window, thisRef)
+		n := thisRef.desk.natural()
+		if _, k := mainArea(thisRef); k.X < n.mainW-1 || k.Y < n.mainH-1 {
+			t.Fatalf("%s: the keypad is %v, the main area %vx%v", pack.Name, k, n.mainW, n.mainH)
+		}
+		for _, c := range []widget.Component{thisRef.undo, thisRef.redo, thisRef.showTape, thisRef.advanced, thisRef.grouping, thisRef.settings} {
+			if !inside(window, c) {
+				t.Fatalf("%s: %s is cut from the title bar", pack.Name, nameOf(c))
+			}
+		}
+		if folder != "" {
+			if err := window.WritePNG(filepath.Join(folder, "gui-pack-"+pack.Name+".png")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// Light until a theme is picked; then the pick, or the shared theme once
+// that is asked for.
+func TestLightByDefault(t *testing.T) {
+	folder := t.TempDir()
+	path := filepath.Join(folder, themeFileName)
+	theme, err := lightByDefault(path)
+	if err != nil || theme.Pack != lightPack {
+		t.Fatalf("no file: %+v, %v", theme, err)
+	}
+	if pack, ok := style.LoadTheme(theme.Pack); !ok || pack.Palette != style.ThemeLight {
+		t.Fatalf("the default %q is not a light pack", theme.Pack)
+	}
+	if err := style.SaveThemeOverride(path, style.ThemeOverride{}); err != nil {
+		t.Fatal(err)
+	}
+	if theme, err := lightByDefault(path); err != nil || !theme.Empty() {
+		t.Fatalf("the shared theme asked for: %+v, %v", theme, err)
+	}
+	if err := style.SaveThemeOverride(path, style.ThemeOverride{Pack: "luna"}); err != nil {
+		t.Fatal(err)
+	}
+	if theme, err := lightByDefault(path); err != nil || theme.Pack != "luna" {
+		t.Fatalf("luna picked: %+v, %v", theme, err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if theme, err := lightByDefault(path); err == nil || theme.Pack != lightPack {
+		t.Fatalf("a broken file: %+v, %v", theme, err)
+	}
+}
+
+// The window starts light under a look.json that says a dark pack: the
+// calculator's own theme is over it.
+func TestStartsLight(t *testing.T) {
+	theme, _ := lightByDefault("")
+	application := ui.New(ui.Options{Headless: true, Scale: 1, DisableLookWatch: true, Look: style.DarkLook(), Theme: theme})
+	if got := application.Appearance(); got.Theme != style.ThemeLight {
+		t.Fatalf("starts %v (%s)", got.Theme, got.Name)
+	}
+}
+
+// The frame changing on an open window (the desktop's to desktop-ui's: the
+// title bar gains its caption buttons) refits the window, so nothing in
+// the title bar is cut.
+func TestTheFrameChanging(t *testing.T) {
+	application, window, thisRef := startWith(t, false, platform.DecorationsServer, 1)
+	settle(t, application, window, thisRef)
+	before, _ := window.Size()
+	window.SetDecorations(platform.DecorationsClient)
+	for range 6 {
+		application.PumpOnce()
+	}
+	settle(t, application, window, thisRef)
+	after, _ := window.Size()
+	if window.Caption() != nil && after <= before {
+		t.Fatalf("the toolkit's frame kept the width %d (was %d)", after, before)
+	}
+	for _, c := range []widget.Component{thisRef.undo, thisRef.redo, thisRef.showTape, thisRef.advanced, thisRef.grouping, thisRef.settings} {
+		if !inside(window, c) {
+			t.Fatalf("%s is cut from the title bar after the frame changed", nameOf(c))
+		}
+	}
+}

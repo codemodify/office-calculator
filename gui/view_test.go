@@ -29,9 +29,16 @@ func start(t *testing.T) (*ui.Application, *ui.Window, *view) {
 
 // startAs is start, advanced or basic, as a daemon starts.
 func startAs(t *testing.T, advanced bool) (*ui.Application, *ui.Window, *view) {
+	return startWith(t, advanced, platform.DecorationsAuto, 1)
+}
+
+// startWith is startAs under a frame (the desktop's, the toolkit's) and
+// at a display scale.
+func startWith(t *testing.T, advanced bool, decorations platform.Decorations, scale float32) (*ui.Application, *ui.Window, *view) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	application := ui.New(ui.Options{Headless: true, Scale: 1, DisableLookWatch: true})
-	window, err := application.NewWindow(platform.WindowOptions{Title: "office-calculator", Width: 1240, Height: 760, Headless: true})
+	theme, _ := lightByDefault("") // the calculator's own, as it starts
+	application := ui.New(ui.Options{Headless: true, Scale: scale, DisableLookWatch: true, Theme: theme})
+	window, err := application.NewWindow(platform.WindowOptions{Title: "office-calculator", Width: 480, Height: 560, Headless: true, Decorations: decorations})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +60,7 @@ func startAs(t *testing.T, advanced bool) (*ui.Application, *ui.Window, *view) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	thisRef.start(ctx)
-	window.SetContent(thisRef.build())
+	thisRef.attach()
 	thisRef.screen.setLink("", false) // as link.Start tells it once connected
 	thisRef.connected(true)
 	calculator.Connected(+1)
@@ -376,7 +383,7 @@ func TestFieldReturn(t *testing.T) {
 	}
 }
 
-// The tape is hidden until asked for: the "Show tape" box shows it, in
+// The tape is hidden until asked for: the "show tape" toggle shows it, in
 // every renderer (Settings.Tape), and again hides it. Ctrl+T is no longer
 // its key (the owner, 2026-11-13): it does nothing, nor presses a key of
 // Science's (t is tan there).
@@ -415,7 +422,7 @@ func TestTapeToggle(t *testing.T) {
 	}
 }
 
-// The window starts basic: Simple's keypad, no tab bar; the Advanced box
+// The window starts basic: Simple's keypad, no tab bar; the advanced toggle
 // shows every tab, and back to basic shows Simple again. Ctrl+A is no
 // longer its key (the owner, 2026-11-13): it does nothing.
 func TestAdvancedToggle(t *testing.T) {
@@ -462,7 +469,7 @@ func TestAdvancedToggle(t *testing.T) {
 	frame(t, application, window, "gui-advanced.png")
 
 	// the box, as another renderer would: back to Simple, the bar hidden
-	thisRef.advanced.OnInput(false)
+	thisRef.setAdvanced(false)
 	wait(t, application, func() bool {
 		return !thisRef.state.Settings.Advanced && thisRef.mode.ID == calcapi.ModeSimple && !thisRef.tabs.Visible() && len(thisRef.tabs.Titles) == 1
 	})

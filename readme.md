@@ -60,8 +60,9 @@ survey of today's calculators in
 # tabs
 
 It starts basic: Simple's keypad alone, no tab bar. **Advanced** shows
-all nine tabs: the "Advanced" box beside "Show tape" in every UI (in the
-TUI on its bottom line: a click, or Tab to it and Space). It has no key.
+all nine tabs: the "advanced" toggle beside "show tape" in the GUI's
+title bar, the "Advanced" box beside "Show tape" in the web page and the
+TUI (on its bottom line: a click, or Tab to it and Space). It has no key.
 Like the tape, it shows in every UI at
 once; unlike it, it is never kept: every start of the daemon is basic
 again. Going basic from another tab shows Simple; each tab keeps its work
@@ -124,7 +125,8 @@ You can also type the functions by name (`sqrt sin cos tan ln log`) and
 result back into the expression. Each UI also has:
 
 - undo and redo: `Ctrl+Z`, and `Ctrl+Shift+Z` or `Ctrl+Y`, with the
-  Undo and Redo buttons in the GUI and the web page. The daemon keeps one
+  Undo and Redo buttons in the web page and their icons in the GUI's
+  title bar. The daemon keeps one
   history for every UI, while it runs: a key (the digits of a number
   typed one after another are one step), a pasted text, a form's field
   (its keystrokes one step), an action, a tab, Advanced, the memory, a
@@ -134,13 +136,26 @@ result back into the expression. Each UI also has:
   Undo there;
 - copy the value: `c` in the TUI, `Ctrl+C` in the others;
 - the tape is hidden until you ask for it with the "Show tape" box (no
-  key); it is a setting, so it shows in every UI and stays as you left it;
-- every tab (Advanced) or Simple's alone: the "Advanced" box (no key); in
-  every UI, for the daemon's run only;
+  key; "show tape" in the GUI's title bar); it is a setting, so it shows
+  in every UI and stays as you left it;
+- every tab (Advanced) or Simple's alone: the "Advanced" box (no key;
+  "advanced" in the GUI's title bar); in every UI, for the daemon's run
+  only;
 - clear the tape (`Ctrl+K` in the TUI);
 - set the tax rate (`Ctrl+E` in the TUI);
 - angles in degrees or radians (`Ctrl+D` in the TUI);
 - thousands separators on or off (`Ctrl+G` in the TUI).
+
+The GUI's window is the basic calculator's size, with nothing round it,
+and its title bar holds Undo and Redo (icons), "show tape", "advanced",
+"1,000 separators" (toggles, lit while on) and Settings. The tape and
+Advanced (its tabs, a tab's panel, Office's tax rate) widen or heighten
+the window by what they need and give it back when they go; the display
+and the keys keep their size. A maximized window keeps its size and the
+tape or the panel shares it. Its theme is its own: light (Adwaita) until
+another is picked in Settings › Appearance, whatever the theme every
+goframework program shares (look.json) says; "Use the shared theme" there
+follows look.json from then on.
 
 All UIs are clients of the same daemon. The status line shows how many
 are connected, and while it is away why and for how long they wait,

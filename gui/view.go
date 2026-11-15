@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,9 +17,11 @@ import (
 	"goframework.io/desktop-ui/widget"
 )
 
-// view is the window's widgets and what they show: the tabs across the
-// top; on the left the display, the tab's keypad and its panel (beside the
-// keypad, or in its place for a tab that is a form); the tape on the right.
+// view is the window's widgets and what they show: in the title bar Undo,
+// Redo, the toggles and Settings; the tabs across the top while advanced;
+// on the left the display, the tab's keypad and its panel (beside the
+// keypad, or in its place for a tab that is a form); the tape on the
+// right (deskLayout).
 type view struct {
 	window     *ui.Window
 	calculator calcapi.Calculator
@@ -33,22 +36,30 @@ type view struct {
 
 	tabs     *widgets.TabBar
 	screen   *screen
-	body     *widgets.Grid // the display, the keypad, the panel, the tape
-	settings widget.Component
+	desk     *deskLayout // the display, the keypad, the panel, the tape
 	keypad   *widgets.Grid
 	panel    *panelView
 	tape     *widgets.ListView
 	tapeSide widget.Component
-	showTape *widgets.Checkbox
-	advanced *widgets.Checkbox
-	grouping *widgets.Checkbox
-	undo     *widgets.Button
-	redo     *widgets.Button
+	// the title bar: Undo, Redo; the toggles; Settings
+	head     *widgets.HeaderBar
+	showTape *widgets.Button
+	advanced *widgets.Button
+	grouping *widgets.Button
+	undo     *widgets.IconButton
+	redo     *widgets.IconButton
+	settings *widgets.IconButton
 	taxRate  *widgets.TextField
-	taxRow   widget.Component // Office's tax rate, while Office is shown
-	lines    []calcapi.Entry
-	notice   string // the last state's notice, shown
-	state    calcapi.State
+	taxRow   widget.Component // Office's tax rate, while advanced
+	fitW     int              // the window's size fitted to the content last (refit)
+	fitH     int
+	fitted   string // what the content was fitted for
+
+	themePath     string // where the theme picked is kept (themeFile)
+	closeSettings func() // closes Settings' window, while open
+	lines         []calcapi.Entry
+	notice        string // the last state's notice, shown
+	state         calcapi.State
 }
 
 func newView(window *ui.Window) *view {
@@ -176,50 +187,113 @@ func (thisRef *view) build() widget.Component {
 	thisRef.tapeSide = side
 
 	// the settings: the decimals, the rounding and the angles are keys
-	thisRef.grouping = widgets.NewCheckbox("1,000 separators", true, nil)
-	thisRef.grouping.OnInput = func(on bool) { thisRef.setting(func(settings *calcapi.Settings) { settings.Grouping = on }) }
 	thisRef.taxRate = widgets.NewTextField("20", "Tax %", nil)
 	thisRef.taxRate.OnSubmit = func(text string) {
 		thisRef.setting(func(settings *calcapi.Settings) { settings.TaxRate = strings.TrimSuffix(strings.TrimSpace(text), "%") })
 		thisRef.window.RequestFocus(nil) // back to typing numbers
 	}
 	taxBox := widgets.NewWidthBox(70, thisRef.taxRate)
-	// the tape shows when asked for, in every renderer (Settings.Tape): this
-	// box, no key (the owner, 2026-11-13)
-	thisRef.showTape = widgets.NewCheckbox("Show tape", false, nil)
-	thisRef.showTape.OnInput = func(on bool) { thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = on }) }
-	// every tab, or Simple's alone (Settings.Advanced: this box, no key), in every
-	// renderer, until the daemon stops
-	thisRef.advanced = widgets.NewCheckbox("Advanced", false, nil)
-	thisRef.advanced.OnInput = func(on bool) { thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = on }) }
-	// Undo and Redo are the daemon's, one history for every renderer
-	thisRef.undo = widgets.NewButton("Undo", thisRef.undoLast)
-	thisRef.undo.Tip = "Take back the last change (Ctrl+Z)"
-	thisRef.redo = widgets.NewButton("Redo", thisRef.redoLast)
-	thisRef.redo.Tip = "Make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)"
-	for _, button := range []*widgets.Button{thisRef.undo, thisRef.redo} {
-		button.SetWantsFocus(false) // the keyboard stays with the keypad
-		button.SetEnabled(false)
-	}
 	taxRow := widgets.NewRow(widgets.NewLabel("Office tax %"), taxBox)
 	taxRow.WithAlign(layout.AlignCenter)
+	taxRow.SetVisible(false)
 	thisRef.taxRow = taxRow
-	settings := widgets.NewRow(thisRef.undo, thisRef.redo, thisRef.showTape, thisRef.advanced, thisRef.grouping, widgets.NewStretch(), taxRow)
-	settings.WithAlign(layout.AlignCenter)
 
-	thisRef.settings = settings
-
-	thisRef.body = widgets.NewGrid()
-	thisRef.body.ColGap, thisRef.body.RowGap = 16, 10
+	thisRef.head = thisRef.titleBar()
+	thisRef.desk = newDeskLayout(thisRef.tabs, thisRef.screen, thisRef.keypad, thisRef.panel.scroll, taxRow, thisRef.tapeSide)
+	thisRef.desk.titleWidth = func() float32 {
+		if thisRef.head.Host() == nil {
+			return 0 // not in the window: under a desktop frame without one
+		}
+		return thisRef.head.Measure(layout.Unbounded()).X
+	}
+	thisRef.desk.titleChanged = func() { thisRef.refitSoon() }
+	thisRef.tabs.SetVisible(false)
 	thisRef.arrange(false, false, false)
-	page := widgets.NewColumn(thisRef.tabs).WithGap(12)
-	page.AddFlex(thisRef.body, 1)
 	// the window's content: the keys and the characters typed that nobody
 	// else took reach it, from the focus or with the keyboard on nothing
-	content := widgets.NewBox(widgets.BackgroundWindow, page).WithPadding(16, 16, 16, 16)
+	content := widgets.NewBox(widgets.BackgroundWindow, thisRef.desk)
 	content.OnKey(thisRef.key)
 	content.OnText(thisRef.typed)
 	return content
+}
+
+// attach puts the view in its window: the content, and the title bar as
+// the window's caption (desktop-ui's own frame, the caption buttons at
+// the desktop's sides; under the desktop's frame, the window's first
+// row). The caption is merged under every pack, as comms-mail's: an era
+// that draws its own title strip would otherwise put the toggles in a
+// second row under it. The window is fitted to the content at once.
+func (thisRef *view) attach() {
+	content := thisRef.build()
+	thisRef.window.SetTitleBar(thisRef.head)
+	thisRef.window.SetCaptionStyle(style.CaptionMerged)
+	thisRef.window.SetContent(content)
+	// a theme picked, a text scale changed: the keys' size follows
+	thisRef.window.App().OnLookChange(func() { thisRef.fitted = ""; thisRef.refitSoon() })
+	thisRef.refit()
+}
+
+// titleBar is the window's title bar: Undo and Redo, icons, at its start
+// (where an editor has them); the free space, which moves the window;
+// then "show tape", "advanced" and "1,000 separators", toggle buttons
+// lit while on, and Settings (the theme), at its end. None of them takes
+// the keyboard from the keypad.
+func (thisRef *view) titleBar() *widgets.HeaderBar {
+	// Undo and Redo are the daemon's, one history for every renderer
+	thisRef.undo = widgets.NewIconButton(style.IconUndo, "Undo", thisRef.undoLast)
+	thisRef.undo.Tip = "Undo: take back the last change (Ctrl+Z)"
+	thisRef.redo = widgets.NewIconButton(style.IconRedo, "Redo", thisRef.redoLast)
+	thisRef.redo.Tip = "Redo: make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)"
+	for _, button := range []*widgets.IconButton{thisRef.undo, thisRef.redo} {
+		button.SetWantsFocus(false) // the keyboard stays with the keypad
+		button.SetEnabled(false)
+	}
+	// the tape shows when asked for, in every renderer (Settings.Tape): this
+	// toggle, no key (the owner, 2026-11-13)
+	thisRef.showTape = toggle("show tape", "Show the tape, every sum worked out, beside the keys", func(on bool) {
+		thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = on })
+	})
+	// every tab, or Simple's alone (Settings.Advanced: this toggle, no key),
+	// in every renderer, until the daemon stops
+	thisRef.advanced = toggle("advanced", "Show every tab: Office, TAX, Currency, Science, Math, Programmer, Financial, Date & units", thisRef.setAdvanced)
+	thisRef.grouping = toggle("1,000 separators", "Group the digits by thousands: 1,234,567", func(on bool) {
+		thisRef.setting(func(settings *calcapi.Settings) { settings.Grouping = on })
+	})
+	thisRef.grouping.Checked = true
+	thisRef.settings = widgets.NewIconButton(style.IconSettings, "Settings", thisRef.openSettings)
+	thisRef.settings.Tip = "Settings: the theme"
+	thisRef.settings.SetWantsFocus(false)
+	start := widgets.NewRow(thisRef.undo, thisRef.redo).WithGap(4).WithAlign(layout.AlignCenter)
+	end := widgets.NewRow(thisRef.showTape, thisRef.advanced, thisRef.grouping, thisRef.settings).WithGap(4).WithAlign(layout.AlignCenter)
+	return widgets.NewHeaderBar([]widget.Component{start}, nil, []widget.Component{end})
+}
+
+// toggle is a title bar's toggle button: a push button lit while on
+// (drawn pressed in a pack that has no on state for one), said to be a
+// toggle to a screen reader, leaving the keyboard where it is. A click
+// asks the daemon; the state that comes back lights it (setChecked). Not
+// the flatter tool face: most packs draw a tool button that is on as one
+// that is off (goframework ledger R225).
+func toggle(label, tip string, changed func(on bool)) *widgets.Button {
+	made := widgets.NewButton(label, nil)
+	made.Toggle, made.Tip = true, tip
+	made.SetAccessibleName(label)
+	made.SetWantsFocus(false)
+	made.OnClick = func() { changed(!made.Checked) }
+	return made
+}
+
+// setChecked lights a toggle, or not, as the daemon says.
+func setChecked(button *widgets.Button, on bool) {
+	if button.Checked != on {
+		button.Checked = on
+		button.Invalidate()
+	}
+}
+
+// setAdvanced shows every tab, or Simple's alone, in every renderer.
+func (thisRef *view) setAdvanced(on bool) {
+	thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = on })
 }
 
 // setModes takes the daemon's tabs, and shows those shown and the tab
@@ -303,36 +377,53 @@ func (thisRef *view) buildKeypad(keypad calcapi.Keypad) {
 	grid.RequestLayout()
 }
 
-// arrange lays the body out: the display over the keypad and the panel,
-// side by side (or the one there is), the settings under them, the tape on
-// the right.
+// arrange says what shows round the main area (deskLayout): the keypad,
+// the panel, the tape.
 func (thisRef *view) arrange(keys, panel, tape bool) {
-	body := thisRef.body
-	body.ClearChildren()
-	body.Rows = []widgets.Track{widgets.Auto(), widgets.Flex(1), widgets.Auto()}
-	body.Cols = []widgets.Track{{Mode: widgets.TrackFlex, Size: 3, Min: 340}}
-	if keys && panel {
-		body.Cols = append(body.Cols, widgets.Track{Mode: widgets.TrackFlex, Size: 3, Min: 300})
+	desk := thisRef.desk
+	desk.keys, desk.panelOn, desk.tapeOn = keys, panel, tape
+	thisRef.keypad.SetVisible(keys)
+	thisRef.panel.scroll.SetVisible(panel)
+	thisRef.tapeSide.SetVisible(tape)
+	desk.RequestLayout()
+	desk.Invalidate()
+}
+
+// refitSoon fits the window to the content once this turn's changes are
+// in.
+func (thisRef *view) refitSoon() {
+	thisRef.window.App().Post(thisRef.refit)
+}
+
+// refit fits the window to the content as it is now: what shows round the
+// main area grows the window by what it needs and shrinks it back when it
+// goes (desktop-ui's ContentFitSize), and the window's minimum is that
+// size, so the main area keeps its size (the owner, 2026-11-14). A window
+// the person made larger keeps what they added; a maximized, full-screen
+// or tiled one keeps the size the desktop gave it, and the content shares
+// it (deskLayout). A desktop that gives less (a screen too small; a
+// Wayland compositor may hold the size) gets a layout in what it gave.
+func (thisRef *view) refit() {
+	w, h, ok := thisRef.window.ContentFitSize()
+	if !ok || w == thisRef.fitW && h == thisRef.fitH {
+		return
 	}
-	left := len(body.Cols) // the columns the calculator takes; the tape the last, when shown
-	if tape {
-		body.Cols = append(body.Cols, widgets.Track{Mode: widgets.TrackFlex, Size: 2, Min: 220})
+	state := thisRef.window.WindowState()
+	free := !state.Maximized && !state.Fullscreen && state.Tiled == 0
+	if free {
+		width, height := w, h
+		if thisRef.fitW > 0 {
+			now, nowH := thisRef.window.Size()
+			width, height = max(w, now+w-thisRef.fitW), max(h, nowH+h-thisRef.fitH)
+		}
+		// the minimum first where the window shrinks, so a window manager
+		// holding it to the old minimum lets it go
+		thisRef.window.SetMinSize(float32(w), float32(h))
+		thisRef.window.SetSize(width, height)
+	} else {
+		thisRef.window.SetMinSize(float32(w), float32(h))
 	}
-	body.PlaceSpan(thisRef.screen, 0, 0, 1, left)
-	column := 0
-	if keys {
-		body.Place(thisRef.keypad, 1, column).VAlign = layout.AlignStretch
-		column++
-	}
-	if panel {
-		body.Place(thisRef.panel.scroll, 1, column).VAlign = layout.AlignStretch
-	}
-	body.PlaceSpan(thisRef.settings, 2, 0, 1, left)
-	if tape {
-		body.PlaceSpan(thisRef.tapeSide, 0, left, 3, 1).VAlign = layout.AlignStretch
-	}
-	body.RequestLayout()
-	body.Invalidate()
+	thisRef.fitW, thisRef.fitH = w, h
 }
 
 func (thisRef *view) setting(change func(*calcapi.Settings)) {
@@ -366,15 +457,25 @@ func (thisRef *view) show(state calcapi.State) {
 	}
 	thisRef.panel.set(state.Mode, state.Panel)
 	keys, panel, tape := len(thisRef.mode.Keypad.Rows) > 0, state.Panel != nil, state.Settings.Tape
-	thisRef.showTape.SetChecked(tape)
-	thisRef.advanced.SetChecked(state.Settings.Advanced)
+	setChecked(thisRef.showTape, tape)
+	setChecked(thisRef.advanced, state.Settings.Advanced)
 	if thisRef.taxRow.Visible() != state.Settings.Advanced {
 		thisRef.taxRow.SetVisible(state.Settings.Advanced)
-		thisRef.body.RequestLayout()
+		thisRef.desk.RequestLayout()
+	}
+	if thisRef.desk.advanced != state.Settings.Advanced {
+		thisRef.desk.advanced = state.Settings.Advanced
+		thisRef.desk.RequestLayout()
 	}
 	if built := state.Mode + "/" + strconv.FormatBool(keys) + strconv.FormatBool(panel) + strconv.FormatBool(tape); built != thisRef.built {
 		thisRef.built = built
 		thisRef.arrange(keys, panel, tape)
+	}
+	// what the window's size depends on: the window is fitted again when
+	// it changes (the display's lines too: an error, a tab's readouts)
+	if fitted := fmt.Sprint(thisRef.built, state.Settings.Advanced, len(state.Readouts), state.Error != "", len(state.Indicators) > 0); fitted != thisRef.fitted {
+		thisRef.fitted = fitted
+		thisRef.refitSoon()
 	}
 	thisRef.disabled = map[string]bool{}
 	for _, id := range state.Disabled {
@@ -395,7 +496,7 @@ func (thisRef *view) show(state calcapi.State) {
 		thisRef.tape.EnsureVisible(thisRef.tape.Selected)
 	}
 	thisRef.tape.Invalidate()
-	thisRef.grouping.SetChecked(state.Settings.Grouping)
+	setChecked(thisRef.grouping, state.Settings.Grouping)
 	if thisRef.undo.Enabled() != state.CanUndo {
 		thisRef.undo.SetEnabled(state.CanUndo)
 	}

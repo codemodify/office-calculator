@@ -8,7 +8,6 @@ import (
 
 	"github.com/codemodify/office-calculator/calcapi"
 	ui "goframework.io/desktop-ui"
-	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
@@ -167,7 +166,7 @@ func TestAdvancedGrowsTheWindow(t *testing.T) {
 				t.Fatalf("%s: the keypad is %v, smaller than the main area's %v", mode.ID, k, keypad)
 			}
 			for id, key := range thisRef.keys {
-				if !inside(window, key) || key.Bounds().Dx() < key.Measure(layout.Unbounded()).X-1 {
+				if !inside(window, key) || key.Bounds().Dx() < style.ControlAdvanceOf(key.Look(), style.RoleButton, key.Text)+2 {
 					t.Fatalf("%s: key %s is cut (%v)", mode.ID, id, key.Bounds())
 				}
 			}

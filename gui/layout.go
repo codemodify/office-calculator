@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 
+	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
@@ -111,11 +112,14 @@ func (thisRef *deskLayout) natural() natural {
 	if thisRef.titleWidth != nil {
 		n.mainW = max(n.mainW, ceil(thisRef.titleWidth())-2*n.pad)
 	}
-	if thisRef.keys {
-		// a tab whose keys cannot be that small (Science's seven columns
-		// in a face with wide labels) widens it rather than cut them off
-		keys := thisRef.keypad.Measure(layout.Unbounded())
-		n.mainW, n.mainH = max(n.mainW, ceil(keys.X)), max(n.mainH, ceil(keys.Y))
+	if kg, ok := thisRef.keypad.(*keyGrid); ok && thisRef.keys {
+		// a tab whose labels cannot fit cells that small (Science's seven
+		// columns in a face with wide labels) widens it rather than cut
+		// them; a push button's own floor (a look's least button width)
+		// does not, so the basic calculator's width is the same whatever
+		// the look's buttons ask
+		need := kg.need(u)
+		n.mainW, n.mainH = max(n.mainW, need.X), max(n.mainH, need.Y)
 	}
 	if thisRef.keys && thisRef.panelOn {
 		n.panelW = ceil(u * panelWidth)
@@ -288,6 +292,25 @@ func (thisRef *keyGrid) gap() float32 {
 		return ceil(style.Dip(look, 6))
 	}
 	return 6
+}
+
+// need is the least the keys' labels take: each cell as wide as the
+// widest label with a margin each side (u, the control height, sets it),
+// as tall as a control; a key drawn smaller than its button's natural
+// size is fine, one whose label is cut is not.
+func (thisRef *keyGrid) need(u float32) paint2d.Point {
+	if thisRef.cols < 1 || thisRef.rows < 1 {
+		return paint2d.Point{}
+	}
+	look := thisRef.Look()
+	cell := u // an icon key's
+	for _, key := range thisRef.Children() {
+		if button, ok := key.(*widgets.Button); ok && button.Text != "" && look != nil {
+			cell = max(cell, ceil(style.ControlAdvanceOf(look, style.RoleButton, button.Text)+u*0.6))
+		}
+	}
+	g := thisRef.gap()
+	return paint2d.Pt(float32(thisRef.cols)*cell+float32(thisRef.cols-1)*g, float32(thisRef.rows)*ceil(u)+float32(thisRef.rows-1)*g)
 }
 
 // Measure is the keys at their natural size: the widest and the tallest

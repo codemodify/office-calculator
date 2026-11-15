@@ -152,6 +152,8 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
   watched). Not run: Windows and macOS windows (their backends' Resize
   and size limits exist: SetWindowPos, setContentSize; untested here);
   KWin's own screenshots (its nested session has no ScreenShot2 here).
+- **Commits:** this app 0b4766a (and this note); goframework desktop-ui
+  6da51e6, ledger 92b8720.
 - **Framework:** desktop-ui `Window.ContentFitSize`, `FitToContentSize`
   (R227). Filed: R225 (checked tool buttons not drawn), R226 (√ drawn as
   a box by packs whose machine face lacks it: lumen, fluent, hangar, with

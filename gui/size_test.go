@@ -377,3 +377,42 @@ func TestTheFrameChanging(t *testing.T) {
 		}
 	}
 }
+
+// On a 1366 by 768 screen, advanced with the tape on the tallest and the
+// widest tabs keeps the window on the screen's work area (the pre-try
+// gate's find: Programmer asked for 1321 by 810 and its last keys went
+// under the screen's edge); every key stays in the window.
+func TestASmallScreen(t *testing.T) {
+	for _, decorated := range frames {
+		application, window, thisRef := startWith(t, false, decorated.deco, 1)
+		off, ok := window.Surface().(*platform.Offscreen)
+		if !ok {
+			t.Skip("not an offscreen surface")
+		}
+		off.SimulatePopups(platform.FrameRect{W: 1366, H: 768})
+		window.Move(400, 300)
+		settle(t, application, window, thisRef)
+		window.ClickComponent(thisRef.advanced)
+		window.ClickComponent(thisRef.showTape)
+		wait(t, application, func() bool { return thisRef.state.Settings.Advanced && thisRef.state.Settings.Tape })
+		for index, mode := range thisRef.modes {
+			alt(thisRef, index+1)
+			wait(t, application, func() bool { return thisRef.mode.ID == mode.ID })
+			settle(t, application, window, thisRef)
+			frame(t, application, window, fmt.Sprintf("gui-small-%d-%s.png", decorated.deco, mode.ID))
+			w, h := window.Size()
+			x, y, _ := window.Position()
+			if w > 1366 || h > 768 || x < 0 || y < 0 || x+w > 1366 || y+h > 768 {
+				t.Fatalf("%s %s: the window is %dx%d at %d,%d, off the 1366x768 work area", decorated.name, mode.ID, w, h, x, y)
+			}
+			pad := widget.DeviceOrigin(thisRef.keypad)
+			pb := thisRef.keypad.Bounds()
+			for id, key := range thisRef.keys {
+				at, b := widget.DeviceOrigin(key), key.Bounds()
+				if !inside(window, key) || at.X < pad.X-0.5 || at.Y < pad.Y-0.5 || at.X+b.Dx() > pad.X+pb.Dx()+0.5 || at.Y+b.Dy() > pad.Y+pb.Dy()+0.5 {
+					t.Fatalf("%s %s: key %s is out of the window or the keypad (%v at %v)", decorated.name, mode.ID, id, b, at)
+				}
+			}
+		}
+	}
+}

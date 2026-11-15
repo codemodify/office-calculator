@@ -37,7 +37,7 @@ type view struct {
 	tabs     *widgets.TabBar
 	screen   *screen
 	desk     *deskLayout // the display, the keypad, the panel, the tape
-	keypad   *widgets.Grid
+	keypad   *keyGrid
 	panel    *panelView
 	tape     *widgets.ListView
 	tapeSide widget.Component
@@ -153,7 +153,7 @@ func (thisRef *view) build() widget.Component {
 		}
 	}
 	thisRef.screen = newScreen()
-	thisRef.keypad = widgets.NewGrid()
+	thisRef.keypad = newKeyGrid()
 	thisRef.panel = newPanelView(thisRef)
 
 	thisRef.tape = widgets.NewListView(0, func(index int) string {
@@ -346,15 +346,9 @@ func (thisRef *view) showModes(ids []string) {
 // buildKeypad builds the grid of the tab's keys.
 func (thisRef *view) buildKeypad(keypad calcapi.Keypad) {
 	grid := thisRef.keypad
-	grid.ClearChildren()
-	grid.ColGap, grid.RowGap = 6, 6
-	grid.Cols, grid.Rows = nil, nil
+	grid.reset(keypad.Columns, len(keypad.Rows))
 	thisRef.keys = map[string]*widgets.Button{}
-	for range keypad.Columns {
-		grid.Cols = append(grid.Cols, widgets.Flex(1))
-	}
 	for y, row := range keypad.Rows {
-		grid.Rows = append(grid.Rows, widgets.Flex(1))
 		for x, key := range row {
 			button := widgets.NewButton(key.Label, func() { thisRef.press(key.ID) })
 			if key.Label == "⌫" {
@@ -370,7 +364,7 @@ func (thisRef *view) buildKeypad(keypad calcapi.Keypad) {
 			// the keys are typed: the keyboard stays with the window, Return
 			// is "=" and not the button last clicked
 			button.SetWantsFocus(false)
-			grid.Place(button, y, x).VAlign = layout.AlignStretch
+			grid.place(button, y, x)
 			thisRef.keys[key.ID] = button
 		}
 	}
@@ -401,8 +395,11 @@ func (thisRef *view) refitSoon() {
 // size, so the main area keeps its size (the owner, 2026-11-14). A window
 // the person made larger keeps what they added; a maximized, full-screen
 // or tiled one keeps the size the desktop gave it, and the content shares
-// it (deskLayout). A desktop that gives less (a screen too small; a
-// Wayland compositor may hold the size) gets a layout in what it gave.
+// it (deskLayout). The window never grows past the monitor's work area
+// (desktop-ui clamps the fit there, R238): on a small screen the tape
+// gives up width first, then the panel, then the keys, and the keypad's
+// rows share the height left. A desktop that gives less (a Wayland
+// compositor may hold the size) gets a layout in what it gave.
 func (thisRef *view) refit() {
 	w, h, ok := thisRef.window.ContentFitSize()
 	if !ok || w == thisRef.fitW && h == thisRef.fitH {
@@ -416,10 +413,18 @@ func (thisRef *view) refit() {
 			now, nowH := thisRef.window.Size()
 			width, height = max(w, now+w-thisRef.fitW), max(h, nowH+h-thisRef.fitH)
 		}
+		// never past the screen's work area (ContentFitSize stops there
+		// too, R238): the layout's own fallback takes what is short
+		if aw, ah, ok := thisRef.window.WorkAreaSize(); ok {
+			width, height = min(width, aw), min(height, ah)
+		}
 		// the minimum first where the window shrinks, so a window manager
 		// holding it to the old minimum lets it go
 		thisRef.window.SetMinSize(float32(w), float32(h))
 		thisRef.window.SetSize(width, height)
+		// and grown past the screen's edge, back on it where the desktop
+		// lets a program place its window (X11, Windows, macOS)
+		thisRef.window.KeepInWorkArea()
 	} else {
 		thisRef.window.SetMinSize(float32(w), float32(h))
 	}

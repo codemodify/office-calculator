@@ -207,6 +207,18 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
   what a tab's keys need while that tab shows (layout.go), and
   TestAdvancedGrowsTheWindow checks no key is cut, under the desktop's
   frame (it failed before the change).
+- **2026-11-15, a small screen (the pre-try gate's find):** on a
+  1366x768 screen advanced, the tape and Programmer asked for 1321x810
+  and the last keys went under the screen's edge. desktop-ui now stops a
+  content fit at the monitor's work area and slides a grown window back
+  onto the screen where the desktop lets it (goframework R238:
+  `Window.WorkAreaSize`, `KeepInWorkArea`); `refit` clamps the person's
+  extra to it too and asks KeepInWorkArea. The keypad is now gui/layout.go's
+  `keyGrid` (equal cells, keys smaller than their natural height when the
+  box is shorter), since a widgets.Grid row never goes below its content
+  and the last row was cut. TestASmallScreen: a 1366x768 work area, both
+  frames, advanced and the tape on every tab: the window on the work area,
+  every key inside the keypad.
 - **Commits:** this app 0b4766a (and this note); goframework desktop-ui
   6da51e6, ledger 92b8720.
 - **Framework:** desktop-ui `Window.ContentFitSize`, `FitToContentSize`

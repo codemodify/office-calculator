@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"goframework.io/desktop-ui/layout"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 	"goframework.io/graphics-paint2d"
 )
@@ -250,4 +251,70 @@ func (thisRef *deskLayout) Arrange(r paint2d.Rect) {
 	put(thisRef.panel, g.panel, g.showPanel)
 	put(thisRef.bottom, g.bottom, g.showBottom)
 	put(thisRef.tape, g.tape, g.showTape)
+}
+
+// keyGrid is the keypad: equal cells, columns by rows, a key in each, as
+// large as the box it is given allows. Unlike a grid of rows that keep
+// their content's height, it gives a key less than its natural height
+// when the box is shorter (a small screen: the window stops at the work
+// area), so every row stays in sight.
+type keyGrid struct {
+	widget.Base
+	cols, rows int
+	at         map[widget.Component][2]int // a key's row and column
+}
+
+func newKeyGrid() *keyGrid {
+	made := &keyGrid{at: map[widget.Component][2]int{}}
+	made.Init(made)
+	return made
+}
+
+// reset empties the grid for cols by rows keys.
+func (thisRef *keyGrid) reset(cols, rows int) {
+	thisRef.ClearChildren()
+	thisRef.cols, thisRef.rows = cols, rows
+	thisRef.at = map[widget.Component][2]int{}
+}
+
+// place puts key in row, col.
+func (thisRef *keyGrid) place(key widget.Component, row, col int) {
+	thisRef.Add(key)
+	thisRef.at[key] = [2]int{row, col}
+}
+
+func (thisRef *keyGrid) gap() float32 {
+	if look := thisRef.Look(); look != nil {
+		return ceil(style.Dip(look, 6))
+	}
+	return 6
+}
+
+// Measure is the keys at their natural size: the widest and the tallest
+// key's in every cell.
+func (thisRef *keyGrid) Measure(c layout.Constraints) paint2d.Point {
+	if thisRef.cols < 1 || thisRef.rows < 1 {
+		return c.Constrain(paint2d.Point{})
+	}
+	var cell paint2d.Point
+	for _, key := range thisRef.Children() {
+		n := key.Measure(layout.Unbounded())
+		cell.X, cell.Y = max(cell.X, ceil(n.X)), max(cell.Y, ceil(n.Y))
+	}
+	g := thisRef.gap()
+	return c.Constrain(paint2d.Pt(float32(thisRef.cols)*cell.X+float32(thisRef.cols-1)*g, float32(thisRef.rows)*cell.Y+float32(thisRef.rows-1)*g))
+}
+
+func (thisRef *keyGrid) Arrange(r paint2d.Rect) {
+	thisRef.SetBounds(r)
+	if thisRef.cols < 1 || thisRef.rows < 1 {
+		return
+	}
+	g := thisRef.gap()
+	w := max(0, (r.Dx()-float32(thisRef.cols-1)*g)/float32(thisRef.cols))
+	h := max(0, (r.Dy()-float32(thisRef.rows-1)*g)/float32(thisRef.rows))
+	for _, key := range thisRef.Children() {
+		at := thisRef.at[key]
+		key.Arrange(paint2d.XYWH(float32(at[1])*(w+g), float32(at[0])*(h+g), w, h))
+	}
 }

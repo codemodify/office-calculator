@@ -152,7 +152,7 @@ and its title bar holds Undo and Redo (icons), "show tape", "advanced",
 Advanced (its tabs, a tab's panel, Office's tax rate) widen or heighten
 the window by what they need and give it back when they go; the display
 and the keys keep their size. A maximized window keeps its size and the
-tape or the panel shares it. Its theme is its own: light (Adwaita) until
+tape or the panel shares it. Its theme is its own: light (Breeze, breeze6) until
 another is picked in Settings › Appearance, whatever the theme every
 goframework program shares (look.json) says; "Use the shared theme" there
 follows look.json from then on.

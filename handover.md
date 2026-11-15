@@ -86,8 +86,10 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
 
 - **Light by default, its own theme (goframework R218, owntheme):**
   gui/settings.go. Until a theme is picked the window's own level of the
-  cascade (`ui.Options.Theme`) is Adwaita (`lightPack`; the framework's
-  light starter where a build has no Adwaita), whatever look.json says
+  cascade (`ui.Options.Theme`) is Breeze 6's light pack, breeze6
+  (`lightPack`; the owner's light default for every app, 2026-11-15, was
+  Adwaita for a day; breeze, then the framework's light starter, where a
+  build has neither), whatever look.json says
   (hangar, the owner's, today). Settings is a gear in the title bar that
   opens a window of its own (`Window.OpenDialogWindow`: the calculator is
   too small for the page) with Appearance (`owntheme.New`); the pick is
@@ -145,13 +147,26 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
   Wayland, sway X11; look.json hangar): first size 682x587 (KWin), the
   window's minimum KWin reports equal to it, show tape 682 -> 988 and
   back, advanced 587 -> 681 tall and back, both together, maximized keeps
-  1600x1200 and restores to the first size; sway shots show Adwaita over
+  1600x1200 and restores to the first size; sway shots (then Adwaita) show the light theme over
   hangar, the toggles lit, the undo icon's tooltip. Found and fixed in
   the VM: under sway the frame gave the title bar caption buttons after
   the first fit and the gear was cut (now the title bar's width is
   watched). Not run: Windows and macOS windows (their backends' Resize
   and size limits exist: SetWindowPos, setContentSize; untested here);
   KWin's own screenshots (its nested session has no ScreenShot2 here).
+- **2026-11-15, Breeze light (the owner, by the coordinator):** the
+  default is breeze6. Under it, with the machine's faces on (the
+  default), √ and ∛ draw as boxes: Breeze asks for Noto Sans, which the
+  machine has and which lacks U+221A and U+221B, and nothing lends them
+  (goframework R226; with GOFRAMEWORK_DESKTOP_UI_SYSTEM_FONTS=0 they draw,
+  from GoFramework UI). Every other key label draws. Not worked round in
+  the app: pinning the face (the theme's FontUI) would take Breeze's own
+  face away; the owner's call, or R226's fix. Also found: Science's seven
+  columns of Breeze-sized labels did not fit the main area under the
+  desktop's frame (the right column cut); the main area now widens to
+  what a tab's keys need while that tab shows (layout.go), and
+  TestAdvancedGrowsTheWindow checks no key is cut, under the desktop's
+  frame (it failed before the change).
 - **Commits:** this app 0b4766a (and this note); goframework desktop-ui
   6da51e6, ledger 92b8720.
 - **Framework:** desktop-ui `Window.ContentFitSize`, `FitToContentSize`

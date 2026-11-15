@@ -12,7 +12,9 @@ import (
 // display over the keypad: the main area. Its size is the basic
 // calculator's, Simple's 5 by 6 keys (a key a size of its own at the
 // look's text scale), never less than the title bar's width, and the same
-// for every tab: a tab with more keys has smaller ones. What shows beside
+// for every tab whose keys fit it: a tab with more keys has smaller ones,
+// and one whose keys cannot be that small (their labels' widths) widens
+// it while it shows. What shows beside
 // it adds to the window and never takes from the main area (the owner,
 // 2026-11-14):
 //
@@ -107,6 +109,12 @@ func (thisRef *deskLayout) natural() natural {
 	n.mainH = basicRows*ceil(u*keyHeight) + (basicRows-1)*gap
 	if thisRef.titleWidth != nil {
 		n.mainW = max(n.mainW, ceil(thisRef.titleWidth())-2*n.pad)
+	}
+	if thisRef.keys {
+		// a tab whose keys cannot be that small (Science's seven columns
+		// in a face with wide labels) widens it rather than cut them off
+		keys := thisRef.keypad.Measure(layout.Unbounded())
+		n.mainW, n.mainH = max(n.mainW, ceil(keys.X)), max(n.mainH, ceil(keys.Y))
 	}
 	if thisRef.keys && thisRef.panelOn {
 		n.panelW = ceil(u * panelWidth)

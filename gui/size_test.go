@@ -8,6 +8,7 @@ import (
 
 	"github.com/codemodify/office-calculator/calcapi"
 	ui "goframework.io/desktop-ui"
+	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
@@ -137,7 +138,7 @@ func TestTheTapeGrowsTheWindow(t *testing.T) {
 // panel for a tab with one, the main area the same in every tab; back to
 // basic gives the window its size back. With the tape too, both add.
 func TestAdvancedGrowsTheWindow(t *testing.T) {
-	application, window, thisRef := startWith(t, false, platform.DecorationsClient, 1)
+	application, window, thisRef := startWith(t, false, platform.DecorationsServer, 1) // the narrower title bar
 	settle(t, application, window, thisRef)
 	w, h := window.Size()
 	screen, keypad := mainArea(thisRef)
@@ -162,8 +163,13 @@ func TestAdvancedGrowsTheWindow(t *testing.T) {
 			t.Fatalf("%s: the window is %dx%d, smaller than the basic %dx%d", mode.ID, mw, mh, w, h)
 		}
 		if len(mode.Keypad.Rows) > 0 {
-			if _, k := mainArea(thisRef); k != keypad {
-				t.Fatalf("%s: the keypad is %v, the main area's %v", mode.ID, k, keypad)
+			if _, k := mainArea(thisRef); k.X < keypad.X || k.Y < keypad.Y {
+				t.Fatalf("%s: the keypad is %v, smaller than the main area's %v", mode.ID, k, keypad)
+			}
+			for id, key := range thisRef.keys {
+				if !inside(window, key) || key.Bounds().Dx() < key.Measure(layout.Unbounded()).X-1 {
+					t.Fatalf("%s: key %s is cut (%v)", mode.ID, id, key.Bounds())
+				}
 			}
 		}
 		if thisRef.state.Panel != nil && len(mode.Keypad.Rows) > 0 && mw <= w {

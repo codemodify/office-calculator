@@ -224,6 +224,7 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
   floor, changed under it in desk): the main area now widens only for
   what the labels need (`keyGrid.need`: the widest label plus a margin
   per cell), never for a push button's own least width.
+  The pre-try gate passes (2026-11-15, after 5ef0a8c).
 - **Commits:** this app 0b4766a (and this note); goframework desktop-ui
   6da51e6, ledger 92b8720.
 - **Framework:** desktop-ui `Window.ContentFitSize`, `FitToContentSize`

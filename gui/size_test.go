@@ -219,7 +219,7 @@ func TestAdvancedGrowsTheWindow(t *testing.T) {
 	}
 }
 
-// A window the person made larger keeps what they added; a maximized one
+// A window the person made larger is fitted again at the next change; a maximized one
 // keeps the desktop's size, the tape sharing it.
 func TestTheWindowsOwnSize(t *testing.T) {
 	application, window, thisRef := startWith(t, false, platform.DecorationsClient, 1)
@@ -236,8 +236,10 @@ func TestTheWindowsOwnSize(t *testing.T) {
 	window.ClickComponent(thisRef.showTape)
 	wait(t, application, func() bool { return !thisRef.state.Settings.Tape })
 	settle(t, application, window, thisRef)
-	if bw, bh := window.Size(); bw != w+60 || bh != h+40 {
-		t.Fatalf("the person's size %dx%d came back %dx%d (tape: %dx%d)", w+60, h+40, bw, bh, tw, th)
+	// fitted again, exactly: a desktop's pixel or two over the size asked
+	// for must not stay (the pre-try gate under sway)
+	if bw, bh := window.Size(); bw != w || bh != h {
+		t.Fatalf("after the tape the window is %dx%d, the fit %dx%d (it was made %dx%d by hand; tape: %dx%d)", bw, bh, w, h, w+60, h+40, tw, th)
 	}
 
 	window.SetMaximized(true)

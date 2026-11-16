@@ -256,6 +256,10 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
     R261), the room over going to the tape or left empty, never into the
     keys. The tab bar is drawn as the look's top tabs (no look draws tabs
     hanging down; goframework R263 asks for it).
+  - the window is fitted exactly at each change: the size the person gave
+    it is no longer kept over a toggle (sway gave the window 2 pixels more
+    than asked, and that "extra" stayed: the gate's first size never came
+    back). It is also fitted again when the look's control height changes.
 - **Commits:** this app 0b4766a (and this note); goframework desktop-ui
   6da51e6, ledger 92b8720.
 - **Framework:** desktop-ui `Window.ContentFitSize`, `FitToContentSize`

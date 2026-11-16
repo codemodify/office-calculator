@@ -410,9 +410,9 @@ func (thisRef *view) refitSoon() {
 // main area grows the window by what it needs and shrinks it back when it
 // goes (desktop-ui's ContentFitSize), and the window's minimum is that
 // size, so the main area keeps its size (the owner, 2026-11-14). A window
-// the person made larger keeps what they added; a maximized, full-screen
-// or tiled one keeps the size the desktop gave it, and the content shares
-// it (deskLayout). The window never grows past the monitor's work area
+// the person made larger is fitted again at the next change; a maximized,
+// full-screen or tiled one keeps the size the desktop gave it, and the
+// content shares it (deskLayout). The window never grows past the monitor's work area
 // (desktop-ui clamps the fit there, R238): on a small screen the tape
 // gives up width first, then the panel, then the keys, and the keypad's
 // rows share the height left. A desktop that gives less (a Wayland
@@ -425,11 +425,10 @@ func (thisRef *view) refit() {
 	state := thisRef.window.WindowState()
 	free := !state.Maximized && !state.Fullscreen && state.Tiled == 0
 	if free {
+		// the fitted size exactly: a difference between the size the window
+		// has and the last fit is not taken for the person's (a desktop
+		// adds a pixel or two of its own, which then stayed)
 		width, height := w, h
-		if thisRef.fitW > 0 {
-			now, nowH := thisRef.window.Size()
-			width, height = max(w, now+w-thisRef.fitW), max(h, nowH+h-thisRef.fitH)
-		}
 		// never past the screen's work area (ContentFitSize stops there
 		// too, R238): the layout's own fallback takes what is short
 		if aw, ah, ok := thisRef.window.WorkAreaSize(); ok {

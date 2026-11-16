@@ -260,6 +260,13 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
     it is no longer kept over a toggle (sway gave the window 2 pixels more
     than asked, and that "extra" stayed: the gate's first size never came
     back). It is also fitted again when the look's control height changes.
+  - under sway the frame turns the toolkit's once the window is first
+    active (the log says "asked client decorations, got server", then the
+    toolkit's frame comes), its border takes 2 pixels of the content, and
+    the window is fitted again 2 pixels wider (17c66d1: refit when the
+    content's box changes). The gate's smoke takes the first size once the
+    window is focused and steady (goframework R265 asks why the frame
+    changes after the window shows).
 - **Commits:** this app 0b4766a (and this note); goframework desktop-ui
   6da51e6, ledger 92b8720.
 - **Framework:** desktop-ui `Window.ContentFitSize`, `FitToContentSize`

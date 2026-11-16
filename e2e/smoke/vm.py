@@ -35,6 +35,17 @@ def smoke(s):
         page.shot("main")
     with s.step("GUI: the window opens at the basic calculator's size", critical=True):
         gui = s.gui("gui", "office-calculator-gui", home=me)
+        # under sway the frame turns the toolkit's once the window is first
+        # active (goframework R265), and the window is fitted again, 2
+        # pixels wider: the first size is the one it has once focused
+        gui.focus()
+        last = []
+
+        def steady():
+            last.append(gui.size())
+            return len(last) >= 6 and len(set(last[-6:])) == 1
+        s.wait("the window's size steady once it is active", steady, timeout=10, every=0.25, seen=lambda: last[-6:])
+        gui.first = gui.size()
         w, h = gui.first
         s.check(w < 760 and h < 700, "the basic calculator is snug", f"{w}x{h}")
         gui.dump("main")

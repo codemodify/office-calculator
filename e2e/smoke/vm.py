@@ -36,7 +36,7 @@ def smoke(s):
     with s.step("GUI: the window opens at the basic calculator's size", critical=True):
         gui = s.gui("gui", "office-calculator-gui", home=me)
         # under sway the frame turns the toolkit's once the window is first
-        # active (goframework R265), and the window is fitted again, 2
+        # active (goframework R266), and the window is fitted again, 2
         # pixels wider: the first size is the one it has once focused
         gui.focus()
         last = []

@@ -264,9 +264,12 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
     active (the log says "asked client decorations, got server", then the
     toolkit's frame comes), its border takes 2 pixels of the content, and
     the window is fitted again 2 pixels wider (17c66d1: refit when the
-    content's box changes). The gate's smoke takes the first size once the
-    window is focused and steady (goframework R266 asks why the frame
-    changes after the window shows).
+    content's box changes). It happens at the first size the window asks
+    for after it maps (the first toggle). The gate's smoke shows and hides
+    the tape once before taking the size it comes back to (goframework
+    R266 asks why the frame changes after the window shows). The pre-try
+    gate passes (2026-11-15, 24 steps, after 0ab7782 and the smoke's
+    change).
 - **Commits:** this app 0b4766a (and this note); goframework desktop-ui
   6da51e6, ledger 92b8720.
 - **Framework:** desktop-ui `Window.ContentFitSize`, `FitToContentSize`

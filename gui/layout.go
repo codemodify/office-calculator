@@ -47,7 +47,7 @@ type deskLayout struct {
 	// (the frame gave the title bar its caption buttons, or took them)
 	titleWidth   func() float32
 	titleChanged func()
-	titleSeen    [2]float32 // the title bar's width and the control height last laid out
+	titleSeen    [4]float32 // the title bar's width, the control height and the box last laid out
 }
 
 // The lengths, as multiples of the look's control height, so they follow
@@ -261,7 +261,10 @@ func (thisRef *deskLayout) Arrange(r paint2d.Rect) {
 	if thisRef.titleWidth != nil {
 		title = ceil(thisRef.titleWidth())
 	}
-	if seen := [2]float32{title, thisRef.unit()}; seen != thisRef.titleSeen {
+	// so is a box that changed size under it (the desktop's frame became
+	// the toolkit's, or the other way, after the fit: its border took the
+	// content's pixels)
+	if seen := [4]float32{title, thisRef.unit(), r.Dx(), r.Dy()}; seen != thisRef.titleSeen {
 		thisRef.titleSeen = seen
 		if thisRef.titleChanged != nil {
 			thisRef.titleChanged()

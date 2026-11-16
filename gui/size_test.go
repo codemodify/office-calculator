@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/codemodify/office-calculator/calcapi"
@@ -98,6 +99,17 @@ func TestTheTapeGrowsTheWindow(t *testing.T) {
 	for _, decorated := range frames {
 		application, window, thisRef := startWith(t, false, decorated.deco, 1)
 		settle(t, application, window, thisRef)
+		// placed away from the corner: the window grows to the right and
+		// down only (the toolkit asks for a size, never a place; desk's
+		// KWin and sway on Wayland, KWin on X11 keep the top left)
+		if off, ok := window.Surface().(*platform.Offscreen); ok {
+			off.SimulatePopups(platform.FrameRect{W: 1600, H: 1000})
+			window.Move(300, 200)
+			for range 3 {
+				application.PumpOnce()
+			}
+		}
+		x0, y0, _ := window.Position()
 		w, h := window.Size()
 		screen, keypad := mainArea(thisRef)
 
@@ -114,6 +126,9 @@ func TestTheTapeGrowsTheWindow(t *testing.T) {
 		if s, k := mainArea(thisRef); s != screen || k != keypad {
 			t.Fatalf("%s: the main area went %v %v from %v %v", decorated.name, s, k, screen, keypad)
 		}
+		if x, y, _ := window.Position(); x != x0 || y != y0 {
+			t.Fatalf("%s: showing the tape moved the window from %d,%d to %d,%d", decorated.name, x0, y0, x, y)
+		}
 		if !inside(window, thisRef.tapeSide) {
 			t.Fatalf("%s: the tape is not in the window", decorated.name)
 		}
@@ -123,6 +138,9 @@ func TestTheTapeGrowsTheWindow(t *testing.T) {
 		settle(t, application, window, thisRef)
 		if bw, bh := window.Size(); bw != w || bh != h {
 			t.Fatalf("%s: hiding the tape gave %dx%d, was %dx%d", decorated.name, bw, bh, w, h)
+		}
+		if x, y, _ := window.Position(); x != x0 || y != y0 {
+			t.Fatalf("%s: hiding the tape moved the window from %d,%d to %d,%d", decorated.name, x0, y0, x, y)
 		}
 		if mw, mh := window.MinSize(); int(mw) != w || int(mh) != h {
 			t.Fatalf("%s: the minimum stayed %vx%v", decorated.name, mw, mh)
@@ -146,11 +164,14 @@ func TestAdvancedGrowsTheWindow(t *testing.T) {
 	wait(t, application, func() bool { return thisRef.state.Settings.Advanced && thisRef.tabs.Visible() })
 	settle(t, application, window, thisRef)
 	aw, ah := window.Size()
-	if ah <= h || aw != w {
+	if ah <= h || aw < w { // wider only for the tabs' titles at the foot
 		t.Fatalf("advanced on Simple gave %dx%d from %dx%d", aw, ah, w, h)
 	}
 	if s, k := mainArea(thisRef); s != screen || k != keypad {
 		t.Fatalf("advanced: the main area went %v %v from %v %v", s, k, screen, keypad)
+	}
+	if tb, kb := widget.DeviceOrigin(thisRef.tabs).Y, widget.DeviceOrigin(thisRef.keypad).Y+thisRef.keypad.Bounds().Dy(); tb < kb {
+		t.Fatalf("the tabs at %v are not under the keys (their foot at %v)", tb, kb)
 	}
 	for index, mode := range thisRef.modes {
 		alt(thisRef, index+1)
@@ -264,8 +285,14 @@ func TestTheTitleBar(t *testing.T) {
 			t.Fatalf("a toggle is named %q, want %q", nameOf(button), label)
 		}
 	}
-	if thisRef.showTape.Text != "show tape" || thisRef.advanced.Text != "advanced" || !thisRef.showTape.Toggle || !thisRef.grouping.Toggle {
-		t.Fatalf("the toggles: %q %q", thisRef.showTape.Text, thisRef.advanced.Text)
+	// show tape and advanced are icons, their words the name and the tip
+	if thisRef.showTape.Icon == style.IconNone || thisRef.advanced.Icon == style.IconNone || thisRef.showTape.Text != "" ||
+		!strings.HasPrefix(thisRef.showTape.Tip, "show tape") || !strings.HasPrefix(thisRef.advanced.Tip, "advanced") ||
+		!thisRef.showTape.Toggle || !thisRef.advanced.Toggle || !thisRef.grouping.Toggle || thisRef.grouping.Text != "1,000 separators" {
+		t.Fatalf("the toggles: %v %q, %v %q", thisRef.showTape.Icon, thisRef.showTape.Tip, thisRef.advanced.Icon, thisRef.advanced.Tip)
+	}
+	if !application.HideWindowMenu() {
+		t.Fatal("the window menu button is shown")
 	}
 	if !thisRef.grouping.Checked {
 		t.Fatal("1,000 separators is off; the daemon says on")

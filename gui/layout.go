@@ -20,7 +20,8 @@ import (
 // it adds to the window and never takes from the main area (the owner,
 // 2026-11-14):
 //
-//   - the tabs, over the display, while advanced;
+//   - the tabs, at the foot under the keys and the tax rate, while
+//     advanced (the owner, 2026-11-15: at the bottom, not the top);
 //   - the tab's panel, right of the keypad, for a tab with both (a tab
 //     that is only a form has its panel in the keypad's place);
 //   - Office's tax rate, under the keypad, while advanced;
@@ -98,9 +99,9 @@ type geometry struct {
 // tape's widths, and the heights of the tabs, the display (at the left
 // part's width) and the bottom row.
 type natural struct {
-	mainW, mainH, panelW, tapeW float32
-	tabsH, screenH, bottomH     float32
-	pad, colGap, rowGap         float32
+	mainW, mainH, panelW, tapeW    float32
+	tabsW, tabsH, screenH, bottomH float32 // tabsW: the tab bar's whole width, every title in full
+	pad, colGap, rowGap            float32
 }
 
 func (thisRef *deskLayout) natural() natural {
@@ -124,14 +125,20 @@ func (thisRef *deskLayout) natural() natural {
 	if thisRef.keys && thisRef.panelOn {
 		n.panelW = ceil(u * panelWidth)
 	}
+	if thisRef.tapeOn {
+		n.tapeW = ceil(u * tapeWidth)
+	}
 	if thisRef.advanced && thisRef.tabs.Visible() {
-		n.tabsH = thisRef.tabs.Measure(layout.Loose(thisRef.leftW(n), -1)).Y
+		// the tabs run under everything, the tape too, their titles in
+		// full: a window narrower than that is widened, and the room
+		// over goes to the tape, or stays empty (never into the keys)
+		if bar, ok := thisRef.tabs.(interface{ NaturalWidth() float32 }); ok {
+			n.tabsW = ceil(bar.NaturalWidth())
+		}
+		n.tabsH = thisRef.tabs.Measure(layout.Loose(max(n.tabsW, thisRef.columnsW(n)), -1)).Y
 	}
 	if thisRef.advanced && thisRef.bottom.Visible() {
 		n.bottomH = thisRef.bottom.Measure(layout.Loose(thisRef.leftW(n), -1)).Y
-	}
-	if thisRef.tapeOn {
-		n.tapeW = ceil(u * tapeWidth)
 	}
 	n.screenH = ceil(thisRef.screen.Measure(layout.Loose(thisRef.leftW(n), -1)).Y)
 	return n
@@ -146,11 +153,17 @@ func (thisRef *deskLayout) leftW(n natural) float32 {
 	return n.mainW
 }
 
-func (thisRef *deskLayout) size(n natural) paint2d.Point {
-	w := 2*n.pad + thisRef.leftW(n)
+// columnsW is the width of the columns: the left part and the tape.
+func (thisRef *deskLayout) columnsW(n natural) float32 {
+	w := thisRef.leftW(n)
 	if n.tapeW > 0 {
 		w += n.colGap + n.tapeW
 	}
+	return w
+}
+
+func (thisRef *deskLayout) size(n natural) paint2d.Point {
+	w := 2*n.pad + max(thisRef.columnsW(n), n.tabsW)
 	h := 2*n.pad + n.screenH + n.rowGap + n.mainH
 	if n.tabsH > 0 {
 		h += n.tabsH + n.rowGap
@@ -203,11 +216,13 @@ func (thisRef *deskLayout) place(r paint2d.Rect) geometry {
 	if n.panelW > 0 {
 		leftW += n.colGap + panelW
 	}
-	top := y
-	if n.tabsH > 0 {
-		g.tabs, g.showTabs = paint2d.XYWH(x, y, leftW, n.tabsH), true
-		y += n.tabsH + n.rowGap
+	// what the tabs widened the window by beyond the columns: the tape's
+	// when it shows, else left empty at the right (the display and the
+	// keys keep their size)
+	if slack := n.tabsW - thisRef.columnsW(n); slack > 0 && r.Dx() >= want.X && n.tapeW > 0 {
+		tapeW += slack
 	}
+	top := y
 	g.screen = paint2d.XYWH(x, y, leftW, n.screenH)
 	y += n.screenH + n.rowGap
 	switch {
@@ -227,6 +242,11 @@ func (thisRef *deskLayout) place(r paint2d.Rect) geometry {
 	}
 	if n.tapeW > 0 && tapeW > 0 {
 		g.tape, g.showTape = paint2d.XYWH(x+leftW+n.colGap, top, tapeW, y-top), true
+	}
+	if n.tabsH > 0 {
+		// the tabs at the foot, under the keys and the tape (the owner,
+		// 2026-11-15)
+		g.tabs, g.showTabs = paint2d.XYWH(x, y+n.rowGap, r.Dx()-2*n.pad, n.tabsH), true
 	}
 	return g
 }

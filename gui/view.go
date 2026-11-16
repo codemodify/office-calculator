@@ -43,8 +43,8 @@ type view struct {
 	tapeSide widget.Component
 	// the title bar: Undo, Redo; the toggles; Settings
 	head     *widgets.HeaderBar
-	showTape *widgets.Button
-	advanced *widgets.Button
+	showTape *widgets.IconButton
+	advanced *widgets.IconButton
 	grouping *widgets.Button
 	undo     *widgets.IconButton
 	redo     *widgets.IconButton
@@ -227,6 +227,9 @@ func (thisRef *view) attach() {
 	content := thisRef.build()
 	thisRef.window.SetTitleBar(thisRef.head)
 	thisRef.window.SetCaptionStyle(style.CaptionMerged)
+	// no window menu button in the title bar (as comms-mail and
+	// comms-chat-lan; the owner, 2026-11-15)
+	thisRef.window.App().SetHideWindowMenu(true)
 	thisRef.window.SetContent(content)
 	// a theme picked, a text scale changed: the keys' size follows
 	thisRef.window.App().OnLookChange(func() { thisRef.fitted = ""; thisRef.refitSoon() })
@@ -250,12 +253,12 @@ func (thisRef *view) titleBar() *widgets.HeaderBar {
 	}
 	// the tape shows when asked for, in every renderer (Settings.Tape): this
 	// toggle, no key (the owner, 2026-11-13)
-	thisRef.showTape = toggle("show tape", "Show the tape, every sum worked out, beside the keys", func(on bool) {
+	thisRef.showTape = iconToggle(style.IconListNumbers, "show tape", "show tape: every sum worked out, beside the keys", func(on bool) {
 		thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = on })
 	})
 	// every tab, or Simple's alone (Settings.Advanced: this toggle, no key),
 	// in every renderer, until the daemon stops
-	thisRef.advanced = toggle("advanced", "Show every tab: Office, TAX, Currency, Science, Math, Programmer, Financial, Date & units", thisRef.setAdvanced)
+	thisRef.advanced = iconToggle(style.IconLayout, "advanced", "advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date & units", thisRef.setAdvanced)
 	thisRef.grouping = toggle("1,000 separators", "Group the digits by thousands: 1,234,567", func(on bool) {
 		thisRef.setting(func(settings *calcapi.Settings) { settings.Grouping = on })
 	})
@@ -278,6 +281,20 @@ func toggle(label, tip string, changed func(on bool)) *widgets.Button {
 	made := widgets.NewButton(label, nil)
 	made.Toggle, made.Tip = true, tip
 	made.SetAccessibleName(label)
+	made.SetWantsFocus(false)
+	made.OnClick = func() { changed(!made.Checked) }
+	return made
+}
+
+// iconToggle is a title bar's toggle as an icon (the owner, 2026-11-15):
+// its words the accessible name (name) and the tooltip (tip), lit while on
+// (R234 sizes it as the caption's buttons), leaving the keyboard where it
+// is. The icons are the closest the framework has: a numbered list for the
+// tape, a layout of panes for advanced (goframework ledger R262 asks for a
+// tape roll and a calculator's more-functions mark).
+func iconToggle(icon style.ToolIcon, name, tip string, changed func(on bool)) *widgets.IconButton {
+	made := widgets.NewIconButton(icon, name, nil)
+	made.Toggle, made.Tip = true, tip
 	made.SetWantsFocus(false)
 	made.OnClick = func() { changed(!made.Checked) }
 	return made
@@ -462,8 +479,8 @@ func (thisRef *view) show(state calcapi.State) {
 	}
 	thisRef.panel.set(state.Mode, state.Panel)
 	keys, panel, tape := len(thisRef.mode.Keypad.Rows) > 0, state.Panel != nil, state.Settings.Tape
-	setChecked(thisRef.showTape, tape)
-	setChecked(thisRef.advanced, state.Settings.Advanced)
+	setChecked(&thisRef.showTape.Button, tape)
+	setChecked(&thisRef.advanced.Button, state.Settings.Advanced)
 	if thisRef.taxRow.Visible() != state.Settings.Advanced {
 		thisRef.taxRow.SetVisible(state.Settings.Advanced)
 		thisRef.desk.RequestLayout()
@@ -480,7 +497,10 @@ func (thisRef *view) show(state calcapi.State) {
 	// it changes (the display's lines too: an error, a tab's readouts)
 	if fitted := fmt.Sprint(thisRef.built, state.Settings.Advanced, len(state.Readouts), state.Error != "", len(state.Indicators) > 0); fitted != thisRef.fitted {
 		thisRef.fitted = fitted
-		thisRef.refitSoon()
+		// at once, not posted: everything it depends on is set above, and
+		// a function posted from a posted one waited for the next X11
+		// event (the window grew a step late under X11)
+		thisRef.refit()
 	}
 	thisRef.disabled = map[string]bool{}
 	for _, id := range state.Disabled {

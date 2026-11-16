@@ -225,6 +225,37 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
   what the labels need (`keyGrid.need`: the widest label plus a margin
   per cell), never for a push button's own least width.
   The pre-try gate passes (2026-11-15, after 5ef0a8c).
+- **2026-11-15, round 2 (the owner tried it again):**
+  - no window menu button: `Application.SetHideWindowMenu(true)` (as
+    comms-mail and comms-chat-lan).
+  - "show tape" and "advanced" are icon toggles (`iconToggle`:
+    `widgets.NewIconButton`, Toggle, lit while on; the words are the
+    accessible name, "show tape"/"advanced", and the tooltip). Icons, the
+    closest the framework has: `style.IconListNumbers` for the tape,
+    `style.IconLayout` for advanced; goframework R262 asks for a tape roll
+    and a more-functions mark. "1,000 separators" stays words (no mark
+    says it better).
+  - the window keeps its top left when the tape or advanced shows: the
+    toolkit asks for a size only. Measured in desk (frames, x,y w,h):
+    KWin Wayland 593,301 413x598 -> tape 737 wide -> 413; advanced
+    844x694 -> 413x598, the top left 593,301 throughout; KWin X11 the same
+    (593,301; 737; 844x694); sway Wayland 594,300 throughout. sway with an
+    X11 window centres it on every configure request (sway's
+    xwayland handle_request_configure): 572,279 455 wide -> 410,279 779
+    wide. Tried: moving it back after the resize; sway centres the move
+    request too, and with the old width (it undid the resize), so it was
+    taken out. That one is the compositor's. Found on the way: under X11
+    the refit posted from a posted state ran a step late (the window grew
+    on the next press); `show` now refits at once. And R248's first-size
+    hold put the window back to the 480x560 it was made with under KWin
+    Wayland (goframework desktop-ui ebe951e, R260: a program's SetSize
+    ends the hold).
+  - advanced's tabs are at the foot, under the keys and the tax rate,
+    across the tape too; the window is widened to show every title in
+    full (`TabBar.NaturalWidth`, goframework desktop-ui-widgets 56139f0,
+    R261), the room over going to the tape or left empty, never into the
+    keys. The tab bar is drawn as the look's top tabs (no look draws tabs
+    hanging down; goframework R263 asks for it).
 - **Commits:** this app 0b4766a (and this note); goframework desktop-ui
   6da51e6, ledger 92b8720.
 - **Framework:** desktop-ui `Window.ContentFitSize`, `FitToContentSize`

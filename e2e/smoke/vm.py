@@ -72,20 +72,27 @@ def smoke(s):
         gui.press("Redo")
         page.wait("finished again", "document.querySelector('#expression')?.textContent === '100 + 10% ='")
 
-    with s.step("GUI: show tape widens the window within the screen, the height kept"):
+    with s.step("GUI: show tape widens the window within the screen, the height and the top left kept"):
+        origin = tuple(gui.window()["frame"][:2])
         gui.press("show tape")
         s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100)
         s.check(gui.size()[1] == gui.first[1], "the height kept", f"{gui.first} -> {gui.size()}")
+        s.check(tuple(gui.window()["frame"][:2]) == origin, "the top left kept (it grows to the right)", f"{origin} -> {gui.window()['frame'][:2]}")
         page.wait("the page's box follows", "document.querySelector('#show-tape')?.checked === true")
         gui.shot("tape", may_grow=True)
-    with s.step("GUI: hiding the tape gives the first size back"):
+    with s.step("GUI: hiding the tape gives the first size back, the top left kept"):
         gui.press("show tape")
         s.wait("the first size", lambda: gui.size() == gui.first, seen=gui.size)
+        s.check(tuple(gui.window()["frame"][:2]) == origin, "the top left kept", f"{origin} -> {gui.window()['frame'][:2]}")
         gui.shot("tape-hidden")
-    with s.step("GUI: advanced shows the tabs, the window grows within the screen"):
+    with s.step("GUI: advanced shows the tabs at the foot, the window grows within the screen, the top left kept"):
         gui.press("advanced")
         s.wait("taller", lambda: gui.size()[1] > gui.first[1])
         s.wait("the tabs in the window", lambda: gui.find("Office", exact=False), timeout=5)
+        s.check(tuple(gui.window()["frame"][:2]) == origin, "the top left kept (it grows down)", f"{origin} -> {gui.window()['frame'][:2]}")
+        tabs, equals = gui.find("Tabs"), gui.find("Work it out")
+        s.check(tabs and equals and tabs[0]["box"][1] > equals[0]["box"][1], "the tabs under the keys",
+                f"tabs {tabs[0]['box'] if tabs else None}, = {equals[0]['box'] if equals else None}")
         page.wait("the page's tabs", "!document.querySelector('#tabs').hidden && document.querySelectorAll('#tabs button').length === 9")
         gui.shot("advanced", may_grow=True)
     with s.step("GUI: advanced and the tape together still fit the screen"):

@@ -556,3 +556,77 @@ func absDiff(a, b uint32) uint32 {
 	}
 	return b - a
 }
+
+// meanOf is img's average colour, on 0..255.
+func meanOf(img image.Image) [3]float64 {
+	var s [3]float64
+	n := 0.0
+	r := img.Bounds()
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			cr, cg, cb, _ := img.At(x, y).RGBA()
+			s[0] += float64(cr >> 8)
+			s[1] += float64(cg >> 8)
+			s[2] += float64(cb >> 8)
+			n++
+		}
+	}
+	for i := range s {
+		s[i] /= max(n, 1)
+	}
+	return s
+}
+
+// "1,000 separators", on by default, shows it clearly, under either frame,
+// in Breeze 6 light and night and in both high-contrast schemes: on, the
+// toggle's face is nearer the look's selection colour than off by a clear margin
+// (goframework R288: a latched push face in Breeze was a shade 3 levels
+// from off, in High Contrast the same black face).
+func TestTheSeparatorsToggleShowsItsState(t *testing.T) {
+	for _, decorated := range frames {
+		for _, pack := range []string{"breeze6", "breeze6-night", "win-highcontrast", "win-highcontrast-light"} {
+			application, window, thisRef := startWith(t, false, decorated.deco, 1)
+			application.SetTheme(style.ThemeOverride{Pack: pack})
+			settle(t, application, window, thisRef)
+			if !thisRef.grouping.Checked {
+				t.Fatal("1,000 separators is off; the daemon says on")
+			}
+			quiet := func() image.Image {
+				window.RequestFocus(nil)
+				window.Inject(platform.Event{Kind: platform.EventPointerLeave}) // no hover on it
+				for range 6 {
+					application.PumpOnce()
+				}
+				return crop(t, window, thisRef.grouping)
+			}
+			on := quiet()
+			window.ClickComponent(thisRef.grouping)
+			wait(t, application, func() bool { return !thisRef.grouping.Checked })
+			off := quiet()
+			accent := thisRef.grouping.Look().Palette().Selection
+			near := func(img image.Image) float64 {
+				m := meanOf(img)
+				d := 0.0
+				for i, a := range []float32{accent.R, accent.G, accent.B} {
+					v := m[i] - float64(a*255)
+					d += max(v, -v)
+				}
+				return d
+			}
+			if near(off)-near(on) < 20 {
+				t.Errorf("%s %s: on is %.0f from the accent, off %.0f (on %v, off %v): not clearly on", decorated.name, pack, near(on), near(off), meanOf(on), meanOf(off))
+			}
+			if folder := os.Getenv("OFFICE_CALCULATOR_FRAMES"); folder != "" {
+				for name, img := range map[string]image.Image{"on": on, "off": off} {
+					f, err := os.Create(filepath.Join(folder, fmt.Sprintf("gui-separators-%d-%s-%s.png", decorated.deco, pack, name)))
+					if err == nil {
+						_ = png.Encode(f, img)
+						f.Close()
+					}
+				}
+			}
+			window.ClickComponent(thisRef.grouping)
+			wait(t, application, func() bool { return thisRef.grouping.Checked })
+		}
+	}
+}

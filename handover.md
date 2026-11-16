@@ -234,7 +234,20 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
     framework's own since 2026-11-16, `style.IconTape` and
     `style.IconMoreFunctions` (goframework R262, desktop-ui 36e4df8, R282);
     TestTheTogglesLitInBreeze checks both are lit (the accent face, the
-    mark on it) in breeze6 and breeze6-night. "1,000 separators" stays words (no mark
+    mark on it) in breeze6 and breeze6-night.
+  - "1,000 separators" (a text toggle, on by default) did not look on: the
+    calculator set Checked (the daemon's state, right), but the framework
+    drew it faintly: in a merged caption a text toggle wore the push face,
+    which Breeze latches with a shade 3 levels from off, and High Contrast
+    not at all. Fixed in goframework (R288): a text toggle in a merged
+    caption wears the caption control's face, as the icon toggles beside
+    it do (desktop-ui-widgets); Breeze draws a latched push button in the
+    highlight (desktop-ui themekit); Windows 95's family draws it pushed
+    over the dithered well, High Contrast over the selection
+    (desktop-ui-themes-win95). TestTheSeparatorsToggleShowsItsState: under
+    both frames, in breeze6, breeze6-night and both high-contrast schemes,
+    on is nearer the selection colour than off by a clear margin (all 8
+    failed before the fix). "1,000 separators" stays words (no mark
     says it better).
   - the window keeps its top left when the tape or advanced shows: the
     toolkit asks for a size only. Measured in desk (frames, x,y w,h):

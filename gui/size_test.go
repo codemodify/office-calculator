@@ -285,7 +285,7 @@ func TestTheTitleBar(t *testing.T) {
 	}
 	for label, button := range map[string]interface {
 		widget.Component
-	}{"show tape": thisRef.showTape, "advanced": thisRef.advanced, "1,000 separators": thisRef.grouping} {
+	}{"show tape": thisRef.showTape, "advanced": thisRef.advanced, "1k sep": thisRef.grouping} {
 		if nameOf(button) != label {
 			t.Fatalf("a toggle is named %q, want %q", nameOf(button), label)
 		}
@@ -293,14 +293,14 @@ func TestTheTitleBar(t *testing.T) {
 	// show tape and advanced are icons, their words the name and the tip
 	if thisRef.showTape.Icon == style.IconNone || thisRef.advanced.Icon == style.IconNone || thisRef.showTape.Text != "" ||
 		!strings.HasPrefix(thisRef.showTape.Tip, "show tape") || !strings.HasPrefix(thisRef.advanced.Tip, "advanced") ||
-		!thisRef.showTape.Toggle || !thisRef.advanced.Toggle || !thisRef.grouping.Toggle || thisRef.grouping.Text != "1,000 separators" {
+		!thisRef.showTape.Toggle || !thisRef.advanced.Toggle || !thisRef.grouping.Toggle || thisRef.grouping.Text != "1k sep" || !strings.HasPrefix(thisRef.grouping.Tip, "Thousands separators") {
 		t.Fatalf("the toggles: %v %q, %v %q", thisRef.showTape.Icon, thisRef.showTape.Tip, thisRef.advanced.Icon, thisRef.advanced.Tip)
 	}
 	if !application.HideWindowMenu() {
 		t.Fatal("the window menu button is shown")
 	}
 	if !thisRef.grouping.Checked {
-		t.Fatal("1,000 separators is off; the daemon says on")
+		t.Fatal("1k sep is off; the daemon says on")
 	}
 	window.ClickComponent(thisRef.grouping)
 	wait(t, application, func() bool { return !thisRef.state.Settings.Grouping && !thisRef.grouping.Checked })
@@ -577,7 +577,7 @@ func meanOf(img image.Image) [3]float64 {
 	return s
 }
 
-// "1,000 separators", on by default, shows it clearly, under either frame,
+// "1k sep" (thousands separators), on by default, shows it clearly, under either frame,
 // in Breeze 6 light and night and in both high-contrast schemes: on, the
 // toggle's face is nearer the look's selection colour than off by a clear margin
 // (goframework R288: a latched push face in Breeze was a shade 3 levels
@@ -589,7 +589,7 @@ func TestTheSeparatorsToggleShowsItsState(t *testing.T) {
 			application.SetTheme(style.ThemeOverride{Pack: pack})
 			settle(t, application, window, thisRef)
 			if !thisRef.grouping.Checked {
-				t.Fatal("1,000 separators is off; the daemon says on")
+				t.Fatal("1k sep is off; the daemon says on")
 			}
 			quiet := func() image.Image {
 				window.RequestFocus(nil)

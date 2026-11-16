@@ -147,8 +147,9 @@ result back into the expression. Each UI also has:
 - thousands separators on or off (`Ctrl+G` in the TUI).
 
 The GUI's window is the basic calculator's size, with nothing round it,
-and its title bar holds Undo and Redo (icons), "show tape", "advanced",
-"1,000 separators" (toggles, lit while on) and Settings. The tape and
+and its title bar holds, at its right, "show tape" and "advanced" (icons)
+and "1k sep" (thousands separators; toggles, lit while on), Undo and Redo
+(icons) and Settings. The tape and
 Advanced (its tabs, a tab's panel, Office's tax rate) widen or heighten
 the window by what they need and give it back when they go; the display
 and the keys keep their size. A maximized window keeps its size and the

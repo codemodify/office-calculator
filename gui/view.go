@@ -236,11 +236,11 @@ func (thisRef *view) attach() {
 	thisRef.refit()
 }
 
-// titleBar is the window's title bar: Undo and Redo, icons, at its start
-// (where an editor has them); the free space, which moves the window;
-// then "show tape", "advanced" and "1,000 separators", toggle buttons
-// lit while on, and Settings (the theme), at its end. None of them takes
-// the keyboard from the keypad.
+// titleBar is the window's title bar: the free space, which moves the
+// window; then "show tape" and "advanced" (icons) and "1k sep" (words),
+// toggles lit while on, Undo and Redo (icons), and Settings (the theme),
+// at its end (the owner, 2026-11-16). None of them takes the keyboard
+// from the keypad.
 func (thisRef *view) titleBar() *widgets.HeaderBar {
 	// Undo and Redo are the daemon's, one history for every renderer
 	thisRef.undo = widgets.NewIconButton(style.IconUndo, "Undo", thisRef.undoLast)
@@ -259,16 +259,17 @@ func (thisRef *view) titleBar() *widgets.HeaderBar {
 	// every tab, or Simple's alone (Settings.Advanced: this toggle, no key),
 	// in every renderer, until the daemon stops
 	thisRef.advanced = iconToggle(style.IconMoreFunctions, "advanced", "advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date & units", thisRef.setAdvanced)
-	thisRef.grouping = toggle("1,000 separators", "Group the digits by thousands: 1,234,567", func(on bool) {
+	thisRef.grouping = toggle("1k sep", "Thousands separators: group the digits by thousands, 1,234,567", func(on bool) {
 		thisRef.setting(func(settings *calcapi.Settings) { settings.Grouping = on })
 	})
 	thisRef.grouping.Checked = true
 	thisRef.settings = widgets.NewIconButton(style.IconSettings, "Settings", thisRef.openSettings)
 	thisRef.settings.Tip = "Settings: the theme"
 	thisRef.settings.SetWantsFocus(false)
-	start := widgets.NewRow(thisRef.undo, thisRef.redo).WithGap(4).WithAlign(layout.AlignCenter)
-	end := widgets.NewRow(thisRef.showTape, thisRef.advanced, thisRef.grouping, thisRef.settings).WithGap(4).WithAlign(layout.AlignCenter)
-	return widgets.NewHeaderBar([]widget.Component{start}, nil, []widget.Component{end})
+	// Undo and Redo just before Settings, after the toggles (the owner,
+	// 2026-11-16); the free space at the start moves the window
+	end := widgets.NewRow(thisRef.showTape, thisRef.advanced, thisRef.grouping, thisRef.undo, thisRef.redo, thisRef.settings).WithGap(4).WithAlign(layout.AlignCenter)
+	return widgets.NewHeaderBar(nil, nil, []widget.Component{end})
 }
 
 // toggle is a title bar's toggle button: a push button lit while on

@@ -284,6 +284,10 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
     R266 asks why the frame changes after the window shows). The pre-try
     gate passes (2026-11-15, 24 steps, after 0ab7782 and the smoke's
     change).
+- **2026-11-16 (the owner):** Undo and Redo moved to the title bar's
+  right, just before Settings, after the toggles (the start of the bar is
+  free space); "1,000 separators" is "1k sep" (label and accessible name;
+  the tooltip "Thousands separators: …").
 - **Commits:** this app 0b4766a (and this note); goframework desktop-ui
   6da51e6, ledger 92b8720.
 - **Framework:** desktop-ui `Window.ContentFitSize`, `FitToContentSize`

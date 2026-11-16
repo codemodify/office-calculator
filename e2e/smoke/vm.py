@@ -133,14 +133,14 @@ def smoke(s):
         s.wait("the first size", lambda: gui.size() == gui.first, seen=gui.size)
         page.wait("the page basic", "document.querySelector('#tabs').hidden")
         gui.shot("basic-again")
-    with s.step("GUI: 1,000 separators off and on"):
+    with s.step("GUI: 1k sep (thousands separators) off and on"):
         page.key("Escape")
         page.type("1234567")
         page.wait("grouped", "document.querySelector('#display')?.textContent === '1,234,567'")
-        gui.press("1,000 separators")
+        gui.press("1k sep")
         page.wait("not grouped", "document.querySelector('#display')?.textContent === '1234567'")
         gui.shot("no-separators")
-        gui.press("1,000 separators")
+        gui.press("1k sep")
         page.wait("grouped again", "document.querySelector('#display')?.textContent === '1,234,567'")
     with s.step("GUI: Settings opens a window of its own within the screen"):
         gui.press("Settings")

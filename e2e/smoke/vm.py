@@ -11,6 +11,8 @@ Run it with the rest of the gate:
     python3 ~/go/src/goframework.io/tools/pretry.py office-calculator
 """
 
+import time
+
 PAGE = "http://127.0.0.1:50111/"
 
 
@@ -72,11 +74,17 @@ def smoke(s):
         gui.press("Redo")
         page.wait("finished again", "document.querySelector('#expression')?.textContent === '100 + 10% ='")
 
-    # sway gives a floating window the toolkit's frame only once its float
-    # rule and focus have settled, some time after it maps (goframework
-    # R266), and the window is fitted again 2 pixels wider for the border:
-    # the size the steps below come back to is the one it has now, every
-    # window open and typed in
+    # sway gives a floating window the toolkit's frame only at the first
+    # size the window asks for after it maps (goframework R266), and the
+    # window is fitted again 2 pixels wider for the border: the tape shown
+    # and hidden once first, the size the steps below come back to is the
+    # one it has then
+    if gui is not None:
+        gui.press("show tape")
+        s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100)
+        gui.press("show tape")
+        s.wait("narrow again", lambda: gui.size()[0] < gui.first[0] + 100)
+        time.sleep(1)
     if gui is not None and gui.size() != gui.first:
         s.note(f"gui: {gui.first[0]}x{gui.first[1]} at first, {gui.size()[0]}x{gui.size()[1]} once its frame settled")
         gui.first = gui.size()

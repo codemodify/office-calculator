@@ -47,7 +47,7 @@ type deskLayout struct {
 	// (the frame gave the title bar its caption buttons, or took them)
 	titleWidth   func() float32
 	titleChanged func()
-	titleSeen    float32
+	titleSeen    [2]float32 // the title bar's width and the control height last laid out
 }
 
 // The lengths, as multiples of the look's control height, so they follow
@@ -253,12 +253,18 @@ func (thisRef *deskLayout) place(r paint2d.Rect) geometry {
 
 func (thisRef *deskLayout) Arrange(r paint2d.Rect) {
 	thisRef.SetBounds(r)
+	// the title bar's width or the look's control height changed since the
+	// last layout (the frame gave the title bar its caption buttons; a face
+	// decoded when first drawn gave the look its true line height): the
+	// window is fitted again
+	var title float32
 	if thisRef.titleWidth != nil {
-		if seen := ceil(thisRef.titleWidth()); seen != thisRef.titleSeen {
-			thisRef.titleSeen = seen
-			if thisRef.titleChanged != nil {
-				thisRef.titleChanged()
-			}
+		title = ceil(thisRef.titleWidth())
+	}
+	if seen := [2]float32{title, thisRef.unit()}; seen != thisRef.titleSeen {
+		thisRef.titleSeen = seen
+		if thisRef.titleChanged != nil {
+			thisRef.titleChanged()
 		}
 	}
 	local := paint2d.XYWH(0, 0, r.Dx(), r.Dy())

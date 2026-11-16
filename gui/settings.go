@@ -16,9 +16,10 @@ import (
 // Settings › Appearance (desktop-ui-widgets/owntheme), kept in
 // ~/.config/office-calculator/office-calculator-gui-theme.json, over the
 // theme every desktop-ui program shares (look.json). Until a pack is
-// picked the calculator is light (the owner, 2026-11-14): Breeze, light
-// (breeze6, the owner's pick for every app, 2026-11-15), whatever look.json
-// says (the framework's own light starter where the build has no Breeze); "Use the shared theme" there follows look.json from
+// picked the calculator is light (the owner, 2026-11-14): Office XP
+// (officexp, the owner's pick for the office apps, 2026-11-16; Breeze 6
+// before), whatever look.json says (Breeze 6, then the framework's own
+// light starter, where the build has no Office XP); "Use the shared theme" there follows look.json from
 // then on (the file then states no pack). Corners, icons and fonts keep
 // following look.json either way.
 
@@ -36,18 +37,18 @@ func themeFile() string {
 	return filepath.Join(places.Config, themeFileName)
 }
 
-// lightPack is the calculator's theme until one is picked: Breeze 6's
-// light pack, the light default of every suite app (the owner,
-// 2026-11-15); its face draws every sign the keypad shows (√ among them,
-// which some packs' machine faces lack, goframework R226).
-const lightPack = "breeze6"
+// lightPack is the calculator's theme until one is picked: Office XP, the
+// office apps' default (the owner, 2026-11-16; Breeze 6, every suite app's
+// light default, before); its face draws every sign the keypad shows (√
+// among them, which some packs' machine faces lack, goframework R226).
+const lightPack = "officexp"
 
 // lightByDefault is the theme the calculator starts with: the theme kept
 // in path, or, while nothing is kept there, a light pack (lightPack). A
 // file that cannot be read is said in err, and the calculator is light.
 func lightByDefault(path string) (style.ThemeOverride, error) {
 	light := style.ThemeOverride{Pack: style.StarterName(style.ThemeLight)}
-	for _, pack := range []string{lightPack, "breeze"} {
+	for _, pack := range []string{lightPack, "breeze6", "breeze"} {
 		if style.ThemePackAvailable(pack) {
 			light.Pack = pack
 			break

@@ -35,17 +35,6 @@ def smoke(s):
         page.shot("main")
     with s.step("GUI: the window opens at the basic calculator's size", critical=True):
         gui = s.gui("gui", "office-calculator-gui", home=me)
-        # under sway the frame turns the toolkit's once the window is first
-        # active (goframework R266), and the window is fitted again, 2
-        # pixels wider: the first size is the one it has once focused
-        gui.focus()
-        last = []
-
-        def steady():
-            last.append(gui.size())
-            return len(last) >= 6 and len(set(last[-6:])) == 1
-        s.wait("the window's size steady once it is active", steady, timeout=10, every=0.25, seen=lambda: last[-6:])
-        gui.first = gui.size()
         w, h = gui.first
         s.check(w < 760 and h < 700, "the basic calculator is snug", f"{w}x{h}")
         gui.dump("main")
@@ -83,6 +72,14 @@ def smoke(s):
         gui.press("Redo")
         page.wait("finished again", "document.querySelector('#expression')?.textContent === '100 + 10% ='")
 
+    # sway gives a floating window the toolkit's frame only once its float
+    # rule and focus have settled, some time after it maps (goframework
+    # R266), and the window is fitted again 2 pixels wider for the border:
+    # the size the steps below come back to is the one it has now, every
+    # window open and typed in
+    if gui is not None and gui.size() != gui.first:
+        s.note(f"gui: {gui.first[0]}x{gui.first[1]} at first, {gui.size()[0]}x{gui.size()[1]} once its frame settled")
+        gui.first = gui.size()
     with s.step("GUI: show tape widens the window within the screen, the height and the top left kept"):
         origin = tuple(gui.window()["frame"][:2])
         gui.press("show tape")

@@ -82,6 +82,7 @@ def smoke(s):
     if gui is not None:
         gui.press("show tape")
         s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100)
+        time.sleep(1)  # the title bar laid out again at the new width before the second press
         gui.press("show tape")
         s.wait("narrow again", lambda: gui.size()[0] < gui.first[0] + 100)
         time.sleep(1)
@@ -161,7 +162,10 @@ def smoke(s):
             s.session.msg(f"[con_id={w['id']}] kill")
         s.wait("one window", lambda: len(gui.windows()) == 1)
         s.check(gui.windows()[0]["caption"] == main_title, "the calculator's window stays", gui.windows()[0]["caption"])
-        gui.shot("after-settings")
+        # Adwaita, picked above, is larger than the default Office XP
+        # (goframework's officexp, since 2026-11-16): the window grows to
+        # fit the calculator in it, as it should.
+        gui.shot("after-settings", may_grow=True)
 
     with s.step("web: the page follows a dark colour scheme"):
         page.dark(True)

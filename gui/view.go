@@ -253,12 +253,12 @@ func (thisRef *view) titleBar() *widgets.HeaderBar {
 	}
 	// the tape shows when asked for, in every renderer (Settings.Tape): this
 	// toggle, no key (the owner, 2026-11-13)
-	thisRef.showTape = iconToggle(style.IconListNumbers, "show tape", "show tape: every sum worked out, beside the keys", func(on bool) {
+	thisRef.showTape = iconToggle(style.IconTape, "show tape", "show tape: every sum worked out, beside the keys", func(on bool) {
 		thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = on })
 	})
 	// every tab, or Simple's alone (Settings.Advanced: this toggle, no key),
 	// in every renderer, until the daemon stops
-	thisRef.advanced = iconToggle(style.IconLayout, "advanced", "advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date & units", thisRef.setAdvanced)
+	thisRef.advanced = iconToggle(style.IconMoreFunctions, "advanced", "advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date & units", thisRef.setAdvanced)
 	thisRef.grouping = toggle("1,000 separators", "Group the digits by thousands: 1,234,567", func(on bool) {
 		thisRef.setting(func(settings *calcapi.Settings) { settings.Grouping = on })
 	})
@@ -289,9 +289,8 @@ func toggle(label, tip string, changed func(on bool)) *widgets.Button {
 // iconToggle is a title bar's toggle as an icon (the owner, 2026-11-15):
 // its words the accessible name (name) and the tooltip (tip), lit while on
 // (R234 sizes it as the caption's buttons), leaving the keyboard where it
-// is. The icons are the closest the framework has: a numbered list for the
-// tape, a layout of panes for advanced (goframework ledger R262 asks for a
-// tape roll and a calculator's more-functions mark).
+// is. The marks are the framework's own for them (goframework R262,
+// desktop-ui 36e4df8): IconTape and IconMoreFunctions.
 func iconToggle(icon style.ToolIcon, name, tip string, changed func(on bool)) *widgets.IconButton {
 	made := widgets.NewIconButton(icon, name, nil)
 	made.Toggle, made.Tip = true, tip

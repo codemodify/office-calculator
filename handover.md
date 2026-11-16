@@ -230,10 +230,11 @@ tape" and "Advanced" boxes and Undo/Redo buttons):
     comms-mail and comms-chat-lan).
   - "show tape" and "advanced" are icon toggles (`iconToggle`:
     `widgets.NewIconButton`, Toggle, lit while on; the words are the
-    accessible name, "show tape"/"advanced", and the tooltip). Icons, the
-    closest the framework has: `style.IconListNumbers` for the tape,
-    `style.IconLayout` for advanced; goframework R262 asks for a tape roll
-    and a more-functions mark. "1,000 separators" stays words (no mark
+    accessible name, "show tape"/"advanced", and the tooltip). Icons: the
+    framework's own since 2026-11-16, `style.IconTape` and
+    `style.IconMoreFunctions` (goframework R262, desktop-ui 36e4df8, R282);
+    TestTheTogglesLitInBreeze checks both are lit (the accent face, the
+    mark on it) in breeze6 and breeze6-night. "1,000 separators" stays words (no mark
     says it better).
   - the window keeps its top left when the tape or advanced shows: the
     toolkit asks for a size only. Measured in desk (frames, x,y w,h):

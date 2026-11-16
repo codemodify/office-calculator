@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -443,4 +446,113 @@ func TestASmallScreen(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The tape's and advanced's toggles are the framework's marks for them,
+// and lit while on in Breeze 6, light and night: the pressed face differs
+// from the one at rest, and the mark is drawn on it.
+func TestTheTogglesLitInBreeze(t *testing.T) {
+	for _, pack := range []string{"breeze6", "breeze6-night"} {
+		application, window, thisRef := startWith(t, false, platform.DecorationsClient, 1)
+		if thisRef.showTape.Icon != style.IconTape || thisRef.advanced.Icon != style.IconMoreFunctions {
+			t.Fatalf("the toggles' marks are %v and %v", thisRef.showTape.Icon, thisRef.advanced.Icon)
+		}
+		application.SetTheme(style.ThemeOverride{Pack: pack})
+		settle(t, application, window, thisRef)
+		off := crop(t, window, thisRef.showTape)
+		window.ClickComponent(thisRef.showTape)
+		window.ClickComponent(thisRef.advanced)
+		wait(t, application, func() bool { return thisRef.showTape.Checked && thisRef.advanced.Checked })
+		settle(t, application, window, thisRef)
+		window.RequestFocus(nil)
+		for range 6 {
+			application.PumpOnce()
+		}
+		on := crop(t, window, thisRef.showTape)
+		if differ(off, on) < 0.05 {
+			t.Fatalf("%s: show tape looks the same on and off", pack)
+		}
+		if inks(on) < 2 {
+			t.Fatalf("%s: show tape, on, has no mark on its face", pack)
+		}
+		if folder := os.Getenv("OFFICE_CALCULATOR_FRAMES"); folder != "" {
+			_ = window.WritePNG(filepath.Join(folder, "gui-toggles-on-"+pack+".png"))
+		}
+	}
+}
+
+// crop is c's pixels as the window paints them.
+func crop(t *testing.T, window *ui.Window, c widget.Component) image.Image {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "w.png")
+	if err := window.WritePNG(path); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, b := widget.DeviceOrigin(c), c.Bounds()
+	r := image.Rect(int(at.X), int(at.Y), int(at.X+b.Dx()), int(at.Y+b.Dy()))
+	out := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(out, out.Bounds(), img, r.Min, draw.Src)
+	return out
+}
+
+// differ is the share of pixels that are not the same in a and b.
+func differ(a, b image.Image) float64 {
+	n, d := 0, 0
+	r := a.Bounds().Intersect(b.Bounds())
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			n++
+			if a.At(x, y) != b.At(x, y) {
+				d++
+			}
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return float64(d) / float64(n)
+}
+
+// inks counts the colours in img that are far from its commonest one: a
+// face with a mark on it has some.
+func inks(img image.Image) int {
+	count := map[[3]uint32]int{}
+	r := img.Bounds()
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			cr, cg, cb, _ := img.At(x, y).RGBA()
+			count[[3]uint32{cr >> 8, cg >> 8, cb >> 8}]++
+		}
+	}
+	var face [3]uint32
+	best := 0
+	for c, k := range count {
+		if k > best {
+			face, best = c, k
+		}
+	}
+	far := 0
+	for c, k := range count {
+		dist := absDiff(c[0], face[0]) + absDiff(c[1], face[1]) + absDiff(c[2], face[2])
+		if dist > 120 && k > 0 {
+			far += k
+		}
+	}
+	return far
+}
+
+func absDiff(a, b uint32) uint32 {
+	if a > b {
+		return a - b
+	}
+	return b - a
 }

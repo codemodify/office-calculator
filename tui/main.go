@@ -234,14 +234,16 @@ func (thisRef *view) build() ui.Widget {
 
 	// the window's keys alone (the owner, 2026-11-18): terminal-ui's
 	// Ctrl+C (quit) and Ctrl+L (redraw) are the window's Copy and MC, so
-	// neither has a key; the close on the top line quits
+	// neither has a key; Alt+X quits, every TUI's quit (the owner,
+	// 2026-11-18; the window has no Alt+X), as the close on the top line
 	thisRef.app.Bind("app.redraw")
-	thisRef.app.Bind("app.quit")
+	thisRef.app.Bind("app.quit", "alt+x")
 	// Ctrl+Tab and Ctrl+Shift+Tab are the window's (a terminal that speaks
 	// the kitty keyboard protocol tells them; Alt+Tab and Alt+Shift+Tab
-	// where it does not)
-	thisRef.app.AddCommand(ui.Command{Name: "mode.next", Title: "Next tab", Keys: withLegacy("ctrl+tab"), Hidden: true, Run: func() { thisRef.stepMode(+1) }})
-	thisRef.app.AddCommand(ui.Command{Name: "mode.previous", Title: "Tab before", Keys: withLegacy("ctrl+shift+tab"), Hidden: true, Run: func() { thisRef.stepMode(-1) }})
+	// where it does not: bindLegacy)
+	thisRef.app.AddCommand(ui.Command{Name: "mode.next", Title: "Next tab", Keys: []string{"ctrl+tab"}, Hidden: true, Run: func() { thisRef.stepMode(+1) }})
+	thisRef.app.AddCommand(ui.Command{Name: "mode.previous", Title: "Tab before", Keys: []string{"ctrl+shift+tab"}, Hidden: true, Run: func() { thisRef.stepMode(-1) }})
+	thisRef.app.After(0, thisRef.bindLegacy)
 	// the tape shows when asked for, in every renderer (Settings.Tape), and
 	// every tab or Simple's alone (Settings.Advanced): toggles on the top
 	// line, as the window's title bar has them, with no key of their own
@@ -261,7 +263,7 @@ func (thisRef *view) build() ui.Widget {
 	thisRef.app.AddCommand(ui.Command{Name: "edit.undo", Title: "Undo", Keys: []string{"ctrl+z"}, Hidden: true, Run: func() {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Undo(ctx); return err })
 	}})
-	thisRef.app.AddCommand(ui.Command{Name: "edit.redo", Title: "Redo", Keys: append([]string{"ctrl+y"}, withLegacy("ctrl+shift+z")...), Hidden: true, Run: func() {
+	thisRef.app.AddCommand(ui.Command{Name: "edit.redo", Title: "Redo", Keys: []string{"ctrl+y", "ctrl+shift+z"}, Hidden: true, Run: func() {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Redo(ctx); return err })
 	}})
 	// and as buttons after the toggles, as the window's: greyed while there
@@ -366,7 +368,7 @@ func (thisRef *view) showModes(ids []string) {
 		thisRef.tabs.SetTabTip(index, tipOf(mode.Summary, mode.Keys[:min(len(mode.Keys), 1)]))
 		id := mode.ID
 		name := "mode." + id
-		thisRef.app.AddCommand(ui.Command{Name: name, Title: mode.Title, Keys: withLegacy(parsed(mode.Keys)...), Hidden: true, Run: func() { thisRef.setMode(id) }})
+		thisRef.app.AddCommand(ui.Command{Name: name, Title: mode.Title, Keys: thisRef.withLegacy(parsed(mode.Keys)...), Hidden: true, Run: func() { thisRef.setMode(id) }})
 		thisRef.tabKeys = append(thisRef.tabKeys, name)
 	}
 	if index := slices.IndexFunc(modes, func(m calcapi.Mode) bool { return m.ID == thisRef.mode.ID }); index >= 0 {
@@ -388,19 +390,36 @@ func parsed(bindings []string) []string {
 	return keys
 }
 
-// withLegacy are the keys given and, for each a terminal without the kitty
-// keyboard protocol cannot send, the same key on Alt (legacyKey; the
-// owner, 2026-11-18). Every one is bound whatever the terminal: terminal-ui
-// does not tell whether the protocol is on (goframework R302), so the
+// legacy tells the terminal does not speak the kitty keyboard protocol,
+// so it cannot send every key of the window's (App.Terminal's
+// Capabilities, known once the app runs: Run asks before its loop).
+func (thisRef *view) legacy() bool { return !thisRef.app.Terminal().Capabilities.KittyKeyboard }
+
+// withLegacy are the keys given and, in a terminal without the kitty
+// keyboard protocol, for each it cannot send the same key on Alt
+// (legacyKey; the owner, 2026-11-18); in one with it the keys alone. The
 // tips name the window's keys alone.
-func withLegacy(keys ...string) []string {
+func (thisRef *view) withLegacy(keys ...string) []string {
 	made := slices.Clone(keys)
+	if !thisRef.legacy() {
+		return made
+	}
 	for _, key := range keys {
 		if alt := legacyKey(key); alt != "" && !slices.Contains(made, alt) {
 			made = append(made, alt)
 		}
 	}
 	return made
+}
+
+// bindLegacy gives the commands made before the terminal was known their
+// Alt stand-ins where it needs them (the keypad's and the tabs' keys are
+// bound once it is known, withLegacy).
+func (thisRef *view) bindLegacy() {
+	thisRef.app.Bind("mode.next", thisRef.withLegacy("ctrl+tab")...)
+	thisRef.app.Bind("mode.previous", thisRef.withLegacy("ctrl+shift+tab")...)
+	thisRef.app.Bind("edit.redo", thisRef.withLegacy("ctrl+y", "ctrl+shift+z")...)
+	thisRef.app.Bind("panel.primary", thisRef.withLegacy("ctrl+enter")...)
 }
 
 // legacyKey is a key's stand-in on Alt where an older terminal cannot send
@@ -439,7 +458,7 @@ func (thisRef *view) bindKeys(keypad calcapi.Keypad) {
 	bound := map[string]bool{}
 	for _, row := range keypad.Rows {
 		for _, key := range row {
-			for _, binding := range withLegacy(parsed(key.Keys)...) {
+			for _, binding := range thisRef.withLegacy(parsed(key.Keys)...) {
 				if bound[binding] {
 					continue
 				}

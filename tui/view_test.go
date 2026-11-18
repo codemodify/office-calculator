@@ -178,13 +178,10 @@ func TestTabsByKeys(t *testing.T) {
 	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeTax })
 	driver.Press("ctrl+shift+tab", "ctrl+shift+tab") // from TAX's field, which has the focus
 	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
-	// a terminal without the kitty keyboard protocol: the same on Alt
-	driver.Press("alt+tab")
-	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeOffice })
-	driver.Press("alt+shift+tab")
-	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
-	// the terminal's own keys for the tabs are gone: the window's alone
-	driver.Press("ctrl+right", "ctrl+pagedown")
+	// the terminal's own keys for the tabs are gone, and the Alt
+	// stand-ins in a terminal that sends the window's keys
+	// (TestLegacyStandIns): the window's alone
+	driver.Press("ctrl+right", "ctrl+pagedown", "alt+tab")
 	driver.Settle()
 	if thisRef.mode.ID != calcapi.ModeSimple {
 		t.Fatalf("a key the window has not stepped the tabs: %s", thisRef.mode.ID)
@@ -649,7 +646,7 @@ func TestUndoAndRedo(t *testing.T) {
 	driver.Wait(func() bool { return thisRef.state.Expression == "12 +" })
 	driver.Press("ctrl+shift+z")
 	driver.Wait(func() bool { return thisRef.state.Expression == "12 + 3" })
-	driver.Press("alt+shift+z")
+	driver.Press("ctrl+shift+z")
 	driver.Wait(func() bool { return thisRef.state.Evaluated && !thisRef.state.CanRedo })
 
 	// Math's coefficient field has the focus: Ctrl+Z is the field's
@@ -834,7 +831,7 @@ func TestTheWindowsKeysAlone(t *testing.T) {
 	if quit(driver) {
 		t.Fatal("Ctrl+C quit the terminal UI")
 	}
-	for _, name := range []string{"tape.clear", "settings.grouping", "settings.tax", "app.quit", "app.redraw"} {
+	for _, name := range []string{"tape.clear", "settings.grouping", "settings.tax", "app.redraw", "app.suspend"} {
 		if command, ok := driver.App.Command(name); ok && len(command.Keys) > 0 {
 			t.Errorf("%s still has keys %v", name, command.Keys)
 		}
@@ -855,7 +852,43 @@ func TestTheWindowsKeysAlone(t *testing.T) {
 	driver.Press("ctrl+v")
 	driver.Wait(func() bool { return thisRef.state.Display == "15" })
 
-	// Office's total, Ctrl+Enter, and Alt+Enter where it cannot be sent
+	// Office's total, Ctrl+Enter (Alt+Enter only where it cannot be
+	// sent: TestLegacyStandIns)
+	driver.Press("alt+2")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeOffice })
+	driver.Type("10+20+")
+	driver.Press("ctrl+enter")
+	driver.Wait(func() bool {
+		tape := thisRef.state.Tape
+		return len(tape) > 0 && tape[len(tape)-1].Mark == "*"
+	})
+
+	// the close quits, reached from the keys with Shift+Tab (as the
+	// window's; Alt+X too, below)
+	driver.Press("escape", "shift+tab")
+	driver.Wait(thisRef.close.Focused)
+	driver.Press("space")
+	driver.Wait(func() bool { return quit(driver) })
+
+	// and Alt+X quits, every TUI's quit (the owner, 2026-11-18)
+	driver, _ = start(t, calcapi.ModeSimple, nil)
+	if command, _ := driver.App.Command("app.quit"); strings.Join(command.Keys, " ") != "alt+x" {
+		t.Fatalf("app.quit's keys: %v", command.Keys)
+	}
+	driver.Press("alt+x")
+	driver.Wait(func() bool { return quit(driver) })
+}
+
+// TestLegacyStandIns: in a terminal without the kitty keyboard protocol
+// the keys it cannot send are on Alt (Alt+Tab, Alt+Shift+Tab,
+// Alt+Shift+Z, Alt+Enter); in one with it (TestTabsByKeys) they are not
+// bound.
+func TestLegacyStandIns(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil, uitest.WithCapabilities(input.Capabilities{Answered: true}))
+	driver.Press("alt+tab")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeOffice })
+	driver.Press("alt+shift+tab")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
 	driver.Press("alt+2")
 	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeOffice })
 	driver.Type("10+20+")
@@ -864,13 +897,22 @@ func TestTheWindowsKeysAlone(t *testing.T) {
 		tape := thisRef.state.Tape
 		return len(tape) > 0 && tape[len(tape)-1].Mark == "*"
 	})
-
-	// the close quits, reached from the keys with Shift+Tab (no key of its
-	// own, as the window's)
-	driver.Press("escape", "shift+tab")
-	driver.Wait(thisRef.close.Focused)
-	driver.Press("space")
-	driver.Wait(func() bool { return quit(driver) })
+	driver.Press("ctrl+z")
+	driver.Wait(func() bool { return thisRef.state.CanRedo })
+	driver.Press("alt+shift+z")
+	driver.Wait(func() bool { return !thisRef.state.CanRedo })
+	for _, name := range []string{"mode.next", "edit.redo"} {
+		if command, _ := driver.App.Command(name); !strings.Contains(strings.Join(command.Keys, " "), "alt+") {
+			t.Errorf("%s has no stand-in: %v", name, command.Keys)
+		}
+	}
+	// a terminal with the protocol: none
+	driver, _ = start(t, calcapi.ModeSimple, nil)
+	for _, name := range []string{"mode.next", "mode.previous", "edit.redo"} {
+		if command, _ := driver.App.Command(name); strings.Contains(strings.Join(command.Keys, " "), "alt+") {
+			t.Errorf("%s has a stand-in the terminal does not need: %v", name, command.Keys)
+		}
+	}
 }
 
 // quit says whether the app has ended.

@@ -258,6 +258,12 @@ def smoke(s):
         tui.key("space")
         s.wait("the terminal UI ended", lambda: not tui.alive() or not tui.windows(), timeout=10)
         page.wait("two UIs", "document.querySelector('#status')?.textContent.includes('2 UIs')")
+    with s.step("TUI: Alt+X ends it (every TUI's quit, the owner 2026-11-18), the others go on"):
+        tui = s.terminal("tui-altx", ["office-calculator-tui"], home=me)
+        page.wait("three UIs again", "document.querySelector('#status')?.textContent.includes('3 UIs')", timeout=15)
+        tui.key("x", mods=["alt"])
+        s.wait("the terminal UI ended", lambda: not tui.alive() or not tui.windows(), timeout=10)
+        page.wait("two UIs", "document.querySelector('#status')?.textContent.includes('2 UIs')")
     with s.step("GUI: closing the window ends it, the daemon serves on"):
         s.session.msg(f"[pid={gui.pid}] kill")
         s.wait("the GUI ended", lambda: not gui.alive(), timeout=10)

@@ -69,7 +69,7 @@ func newPanel(view *view) *panel {
 		view.display.Focus()
 		return true
 	}})
-	made.content.AddCommand(ui.Command{Name: "panel.primary", Title: "Primary", Keys: withLegacy("ctrl+enter"), Hidden: true, Handle: func() bool {
+	made.content.AddCommand(ui.Command{Name: "panel.primary", Title: "Primary", Keys: []string{"ctrl+enter"}, Hidden: true, Handle: func() bool {
 		if made.primary == "" {
 			return false
 		}

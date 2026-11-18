@@ -79,6 +79,13 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   move UserPlaces' folders) and other ports (e.g. 50410/50411), as e2e/
   does.
 
+## 2026-11-18: parity round 3 (the owner's answers to round 2's questions)
+
+- **Alt+X quits the TUI** (answer 1, every TUI): app.quit is Alt+X alone; the top line's × stays; Ctrl+Q stays M− (answer 2); the window has no Alt+X. Tests TestTheWindowsKeysAlone; e2e/smoke/vm.py starts a second TUI and ends it with Alt+X.
+- **Alt stand-ins only where needed** (answer 6, rule 3): the Alt+Tab, Alt+Shift+Tab, Alt+Shift+Z, Alt+Enter and Alt+mark stand-ins are bound only where the terminal lacks the kitty keyboard protocol (`App.Terminal().Capabilities.KittyKeyboard`, which terminal-ui had all along: goframework R302 closed, no framework change); tui/main.go `legacy`, `withLegacy`, `bindLegacy` (the commands made before the terminal is known, rebound in `App.After(0)`). Test TestLegacyStandIns (both kinds of terminal).
+- Terminal-only keys: none bound already (Ctrl+L, Ctrl+C quit, Ctrl+Z suspend).
+- Checks: go test -race ./...; vet on linux, windows, darwin, freebsd. Pre-try gate (office-r3c): see below.
+
 ## 2026-11-18: parity round 2 (the owner's answers to round 1's questions)
 
 The owner's rules: TUIs and pages take the GUI's keys and no other; Light

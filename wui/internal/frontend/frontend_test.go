@@ -106,8 +106,8 @@ var signOutAtOnce = regexp.MustCompile(`"sign-out"\)\.addEventListener\("click",
 func TestUndoAndRedo(t *testing.T) {
 	page := read(t, "index.html")
 	for _, want := range []string{
-		`<button type="button" id="undo" title="Undo: take back the last change (Ctrl+Z)" disabled>Undo</button>`,
-		`<button type="button" id="redo" title="Redo: make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)" disabled>Redo</button>`,
+		`<button type="button" class="icon" id="undo" aria-label="Undo" title="Undo: take back the last change (Ctrl+Z)" disabled><svg`,
+		`<button type="button" class="icon" id="redo" aria-label="Redo" title="Redo: make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)" disabled><svg`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page has no %q", want)
@@ -128,8 +128,8 @@ func TestUndoAndRedo(t *testing.T) {
 
 // The page has the desktop UI's controls, signed off (2026-11-16): a top
 // bar with show tape, advanced and 1k sep (toggles: aria-pressed, the
-// daemon's state; the window's words and tips), then Undo and Redo, in that
-// order; Office's tax rate under the keys ("Office tax %", while
+// daemon's state; the window's names and tips, icons where the window has
+// icons: 2026-11-18), then Undo, Redo and Settings, in that order; Office's tax rate under the keys ("Office tax %", while
 // advanced); the tab bar at the foot, after the calculator and the tape.
 // The old words ("Show tape", "Advanced", "1,000 separators") are gone.
 func TestTheWindowsControls(t *testing.T) {
@@ -140,10 +140,10 @@ func TestTheWindowsControls(t *testing.T) {
 	}
 	at := -1
 	for _, want := range []string{
-		`id="show-tape" aria-pressed="false" title="show tape: every sum worked out, beside the keys">show tape</button>`,
-		`id="advanced" aria-pressed="false" title="advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date &amp; units">advanced</button>`,
+		`id="show-tape" aria-pressed="false" aria-label="show tape" title="show tape: every sum worked out, beside the keys"><svg`,
+		`id="advanced" aria-pressed="false" aria-label="advanced" title="advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date &amp; units"><svg`,
 		`id="grouping" aria-pressed="true" title="Thousands separators: group the digits by thousands, 1,234,567">1k sep</button>`,
-		`id="undo"`, `id="redo"`,
+		`id="undo"`, `id="redo"`, `id="settings" aria-label="Settings" title="Settings: the theme"><svg`,
 	} {
 		next := strings.Index(bar[1], want)
 		if next <= at {
@@ -168,5 +168,49 @@ func TestTheWindowsControls(t *testing.T) {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js has no %s", want)
 		}
+	}
+}
+
+// Strict parity (the owner, 2026-11-18): the page shows nothing the
+// window's calculator does not: no sentence in the empty tape, no "Grand
+// total" footer under it, no tip on Clear tape, no Remove on every row of
+// a table (one under it, for the selected row, as the window's).
+func TestNothingTheWindowHasNot(t *testing.T) {
+	page, script := read(t, "index.html"), read(t, "app.js")
+	for _, gone := range []string{"Grand total</span>", `id="grand-total"`, `title="Forget the tape`} {
+		if strings.Contains(page, gone) {
+			t.Errorf("the page still has %q", gone)
+		}
+	}
+	for _, gone := range []string{"Results show here", `"grand-total"`, ": line "} {
+		if strings.Contains(script, gone) {
+			t.Errorf("app.js still has %q", gone)
+		}
+	}
+	for _, want := range []string{" the selected line (Delete)", `"row-action-bar"`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js has no %q", want)
+		}
+	}
+}
+
+// Themes (the owner, 2026-11-18): Light, the default, and Dark alone,
+// picked in Settings › Appearance and kept in this browser; the page no
+// longer follows the system's colour scheme.
+func TestLightOrDark(t *testing.T) {
+	page, script := read(t, "index.html"), read(t, "app.js")
+	if strings.Contains(page, "prefers-color-scheme") {
+		t.Error("the page still follows the system's colour scheme")
+	}
+	for _, want := range []string{`:root[data-theme="dark"]`, `<dialog class="settings-dialog" id="settings-dialog"`, `value="light" checked> Light</label>`, `value="dark"> Dark</label>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has no %q", want)
+		}
+	}
+	if got := strings.Count(page, `name="theme"`); got != 2 {
+		t.Errorf("%d themes offered, not 2", got)
+	}
+	if !strings.Contains(script, `"office-calculator-wui-theme"`) {
+		t.Error("app.js keeps no theme")
 	}
 }

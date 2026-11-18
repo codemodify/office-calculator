@@ -40,7 +40,7 @@ type sectionView struct {
 	results     []*widgets.LeaderRow
 	table       *widgets.Table
 	data        *calcapi.Table
-	hint        *widgets.Label
+	remove      *widgets.Button // the row's action, under the table, as the window's
 }
 
 // fieldView is a field's widgets: its item in the section's form, with a
@@ -69,7 +69,7 @@ func newPanel(view *view) *panel {
 		view.display.Focus()
 		return true
 	}})
-	made.content.AddCommand(ui.Command{Name: "panel.primary", Title: "Primary", Keys: []string{"ctrl+enter"}, Hidden: true, Handle: func() bool {
+	made.content.AddCommand(ui.Command{Name: "panel.primary", Title: "Primary", Keys: withLegacy("ctrl+enter"), Hidden: true, Handle: func() bool {
 		if made.primary == "" {
 			return false
 		}
@@ -195,9 +195,20 @@ func (thisRef *panel) make(given *calcapi.Panel) {
 			view.table = thisRef.makeTable(view)
 			part.Add(view.table)
 			if action := table.RowAction; action != nil {
-				view.hint = widgets.NewLabel("Enter or Delete: " + action.Label)
-				view.hint.SetTone(widgets.ToneMuted)
-				part.Add(view.hint)
+				// a button under the table at the right for the selected
+				// row, greyed while none is, and Delete, as the window's
+				id, table := action.ID, view.table
+				view.remove = widgets.NewButton(action.Label, func() {
+					if row := table.Selected(); row >= 0 && row < len(view.data.Rows) {
+						thisRef.act(id, row)
+					}
+				})
+				view.remove.SetFocusable(false)
+				thisRef.view.tips.Set(view.remove, action.Label+" the selected line (Delete)")
+				table.OnSelect(func(int) { view.greyRemove() })
+				under := ui.Row(ui.NewSpacer(), view.remove)
+				under.SetHeight(ui.Cells(1))
+				part.Add(under)
 			}
 		}
 
@@ -256,7 +267,8 @@ func (thisRef *panel) makeField(form *widgets.Form, field calcapi.Field) {
 }
 
 // makeTable makes a section's table: its rows, and its footer as a last
-// row in bold; Enter and Delete run the row's action. A table with a
+// row in bold; Delete runs the row's action on the selected row, as the
+// button under it does (make). A table with a
 // CellAction (Programmer's bits) has a cell cursor: a click on a cell runs
 // it, and with the keyboard Left and Right choose the cell of the row,
 // Enter or Space run it.
@@ -308,7 +320,6 @@ func (thisRef *panel) makeTable(view *sectionView) *widgets.Table {
 				thisRef.act(id, row)
 			}
 		}
-		table.OnActivate(run)
 		table.AddCommand(ui.Command{Name: "panel.rowAction", Title: action.Label, Keys: []string{"delete"}, Run: func() { run(table.Selected()) }})
 	}
 	return table
@@ -350,6 +361,7 @@ func (thisRef *panel) update(given *calcapi.Panel) {
 			view.table.SetCount(count)
 			view.table.SetHeight(ui.Cells(min(max(count, 1), 10) + 1))
 			view.table.Invalidate()
+			view.greyRemove()
 		}
 	}
 	for _, view := range thisRef.fields {
@@ -478,4 +490,14 @@ func showRow(shown *widgets.LeaderRow, row calcapi.Row) {
 		tone = widgets.ToneAccent
 	}
 	shown.SetValueTone(tone)
+}
+
+// greyRemove greys the row's button while no row is selected (the footer
+// is not one).
+func (thisRef *sectionView) greyRemove() {
+	if thisRef.remove == nil || thisRef.table == nil || thisRef.data == nil {
+		return
+	}
+	row := thisRef.table.Selected()
+	thisRef.remove.SetDisabled(row < 0 || row >= len(thisRef.data.Rows))
 }

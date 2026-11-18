@@ -135,23 +135,29 @@ result back into the expression. Each UI also has:
   rates fetched from the ECB are never taken back. In a text field the
   keys undo its own text. The TUI has no suspend key, since `Ctrl+Z` is
   Undo there;
-- copy the value: `c` in the TUI, `Ctrl+C` in the others;
+- copy the value: `Ctrl+C`; type what the clipboard holds: `Ctrl+V`;
 - the tape is hidden until you ask for it with the "show tape" toggle
   (no key); it is a setting, so it shows in every UI and stays as you
   left it;
 - every tab (Advanced) or Simple's alone: the "advanced" toggle (no
   key); in every UI, for the daemon's run only;
-- clear the tape: the tape's "Clear tape" button (`Ctrl+K` in the TUI);
-- set Office's tax rate: "Office tax %" under the keys while advanced
-  (`Ctrl+E` goes to it in the TUI);
-- angles in degrees or radians (`Ctrl+D` in the TUI);
-- thousands separators on or off: the "1k sep" toggle (`Ctrl+G` in the
-  TUI).
+- clear the tape: the tape's "Clear tape" button;
+- set Office's tax rate: "Office tax %" under the keys while advanced;
+- angles in degrees or radians (`Ctrl+D`);
+- thousands separators on or off: the "1k sep" toggle;
+- the theme: Settings.
 
-The three UIs have the same controls in the same order: the GUI's title
-bar is the web page's top bar and the TUI's top line ("show tape",
-"advanced", "1k sep", Undo, Redo, at the right), and the tabs are at the
-foot in each.
+The three UIs have the same controls in the same order, and the same keys
+(the GUI's, and no others): the GUI's title bar is the web page's top bar
+and the TUI's top line ("show tape", "advanced", "1k sep", Undo, Redo,
+Settings, at the right; icons in the page where the GUI has icons, words
+in the terminal; the terminal's top line ends with the window's close,
+×, which ends the TUI), and the tabs are at the foot in each. The TUI and
+the page offer two themes in Settings, Light (the default) and Dark; the
+TUI keeps the pick in its own file, the page in the browser. A terminal
+without the kitty keyboard protocol cannot send Ctrl+Tab, Ctrl+Shift+Tab,
+Ctrl+Shift+Z or Ctrl+Enter: the TUI takes them on Alt with the same key
+too.
 
 The GUI's window is the basic calculator's size, with nothing round it,
 and its title bar holds, at its right, "show tape" and "advanced" (icons)

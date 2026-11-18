@@ -174,10 +174,21 @@ func TestTabsByKeys(t *testing.T) {
 	screenshot(t, driver, "tui-office.txt")
 	t.Logf("\n%s", driver.Screen())
 
-	driver.Press("ctrl+right") // Office's next: TAX
+	driver.Press("ctrl+tab") // Office's next: TAX
 	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeTax })
-	driver.Press("ctrl+pageup", "ctrl+pageup") // Ctrl+Left is a word back in TAX's field, which has the focus
+	driver.Press("ctrl+shift+tab", "ctrl+shift+tab") // from TAX's field, which has the focus
 	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
+	// a terminal without the kitty keyboard protocol: the same on Alt
+	driver.Press("alt+tab")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeOffice })
+	driver.Press("alt+shift+tab")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
+	// the terminal's own keys for the tabs are gone: the window's alone
+	driver.Press("ctrl+right", "ctrl+pagedown")
+	driver.Settle()
+	if thisRef.mode.ID != calcapi.ModeSimple {
+		t.Fatalf("a key the window has not stepped the tabs: %s", thisRef.mode.ID)
+	}
 }
 
 // TestMathSolver fills Math's solver through its panel: the focus goes
@@ -188,6 +199,10 @@ func TestMathSolver(t *testing.T) {
 	driver, thisRef := start(t, calcapi.ModeSimple, nil)
 	driver.Press("alt+6")
 	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeMath && len(thisRef.panel.fields) == 4 })
+	driver.Press("tab") // Office's tax rate, under the keys
+	if !thisRef.taxRate.Focused() {
+		t.Fatalf("Tab does not reach the tax rate")
+	}
 	driver.Press("tab") // the equation's select
 	if !thisRef.panel.fields[0].choose.Focused() {
 		t.Fatalf("the equation does not have the focus")
@@ -362,14 +377,15 @@ func TestTabTips(t *testing.T) {
 	if thisRef.tabs.Page(1) != nil || thisRef.tabs.Content().Height != 1 {
 		t.Errorf("the tabs are not a bar a row high: a page %v, %d rows", thisRef.tabs.Page(1), thisRef.tabs.Content().Height)
 	}
-	at := cellOf(t, driver, "2 Office")
+	at := cellOf(t, driver, " Office   TAX")
+	at.X++
 	rest(driver, at)
 	// the tabs are at the foot (as the window's): the tip shows over them
 	if row := lineOf(driver.Screen(), office.Summary[:20]); row < 0 || row >= at.Y || row < at.Y-4 {
 		t.Fatalf("Office's tip is not over its tab (line %d):\n%s", at.Y, driver.Screen())
 	}
 	science := thisRef.modes[4]
-	rest(driver, cellOf(t, driver, "5 Science"))
+	rest(driver, cellOf(t, driver, " Science "))
 	screen := driver.Screen()
 	if strings.Contains(screen, office.Summary[:20]) || !strings.Contains(screen, science.Summary[:20]) {
 		t.Errorf("Science's tip is not shown in place of Office's:\n%s", screen)
@@ -542,11 +558,11 @@ func TestConnectionStatus(t *testing.T) {
 func TestAdvancedToggle(t *testing.T) {
 	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
 	screen := driver.Screen()
-	if len(thisRef.modes) != 1 || thisRef.tabs.Len() != 1 || !thisRef.tabs.Hidden() || strings.Contains(screen, "2 Office") {
+	if len(thisRef.modes) != 1 || thisRef.tabs.Len() != 1 || !thisRef.tabs.Hidden() || strings.Contains(screen, "Office") {
 		t.Fatalf("the tab bar while basic (%d tabs):\n%s", thisRef.tabs.Len(), screen)
 	}
 	if !strings.Contains(firstLine(screen), "show tape") || !strings.Contains(firstLine(screen), "advanced") || thisRef.showTape.On() || thisRef.advanced.On() ||
-		strings.Contains(screen, "^A") || strings.Contains(screen, "^T") || strings.Contains(screen, "Next tab") || strings.Contains(screen, "Tax rate") {
+		strings.Contains(screen, "^") || strings.Contains(screen, "Quit") {
 		t.Fatalf("the top and bottom lines while basic:\n%s", screen)
 	}
 	if _, ok := thisRef.buttons[calcapi.KeyEquals]; !ok {
@@ -572,7 +588,7 @@ func TestAdvancedToggle(t *testing.T) {
 		return thisRef.state.Settings.Advanced && thisRef.tabs.Len() == 9 && !thisRef.tabs.Hidden() && thisRef.advanced.On()
 	})
 	driver.Wait(func() bool {
-		return strings.Contains(driver.Screen(), "2 Office") && strings.Contains(driver.Screen(), "Next tab") && thisRef.advanced.On()
+		return strings.Contains(driver.Screen(), " Office ") && thisRef.advanced.On()
 	})
 	if thisRef.tabs.Selected() != 0 {
 		t.Fatalf("the bar shows tab %d", thisRef.tabs.Selected())
@@ -613,16 +629,14 @@ func TestTabReachesTheBoxes(t *testing.T) {
 }
 
 // Undo and Redo: Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo, the
-// daemon's, shown in the key hints; Ctrl+Z suspends nothing; a field with
+// daemon's (and Alt+Shift+Z, where a terminal cannot send Ctrl+Shift+Z);
+// Ctrl+Z suspends nothing; a field with
 // the focus keeps the keys for its own text.
 func TestUndoAndRedo(t *testing.T) {
 	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
 	driver.Type("12+3")
 	driver.Press("enter")
 	driver.Wait(func() bool { return thisRef.state.Evaluated && thisRef.state.CanUndo })
-	if line := lastLine(driver.Screen()); !strings.Contains(line, "^Z Undo") || !strings.Contains(line, "^Y Redo") {
-		t.Fatalf("no Undo or Redo hint while basic:\n%s", line)
-	}
 	driver.Press("ctrl+z")
 	driver.Wait(func() bool {
 		return !thisRef.state.Evaluated && thisRef.state.Expression == "12 + 3" && thisRef.state.CanRedo
@@ -631,22 +645,23 @@ func TestUndoAndRedo(t *testing.T) {
 	driver.Wait(func() bool { return thisRef.state.Expression == "12 +" })
 	driver.Press("ctrl+y")
 	driver.Wait(func() bool { return thisRef.state.Expression == "12 + 3" })
+	driver.Press("ctrl+z")
+	driver.Wait(func() bool { return thisRef.state.Expression == "12 +" })
 	driver.Press("ctrl+shift+z")
+	driver.Wait(func() bool { return thisRef.state.Expression == "12 + 3" })
+	driver.Press("alt+shift+z")
 	driver.Wait(func() bool { return thisRef.state.Evaluated && !thisRef.state.CanRedo })
 
 	// Math's coefficient field has the focus: Ctrl+Z is the field's
 	driver, thisRef = start(t, calcapi.ModeMath, nil)
 	driver.Type("7")
 	driver.Wait(func() bool { return thisRef.state.Display == "7" })
-	driver.Press("tab", "tab") // the equation's select, then a
+	driver.Press("tab", "tab", "tab") // the tax rate, the equation's select, then a
 	driver.Settle()
 	driver.Press("ctrl+z")
 	driver.Settle()
 	if state := thisRef.state; state.Display != "7" || !state.Settings.Advanced {
 		t.Fatalf("Ctrl+Z in a field undid the calculator's: %q", state.Display)
-	}
-	if line := lastLine(driver.Screen()); !strings.Contains(line, "Quit") {
-		t.Fatalf("Undo and Redo pushed Quit off the bottom line:\n%s", line)
 	}
 }
 
@@ -679,7 +694,7 @@ func lineOf(screen, text string) int {
 func TestTheWindowsControls(t *testing.T) {
 	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
 	top := firstLine(driver.Screen())
-	order := []string{"show tape", "advanced", "1k sep", "Undo", "Redo"}
+	order := []string{"show tape", "advanced", "1k sep", "Undo", "Redo", "Settings", "×"}
 	at := -1
 	for _, word := range order {
 		next := strings.Index(top, word)
@@ -737,15 +752,15 @@ func TestTheWindowsControls(t *testing.T) {
 		return thisRef.state.Settings.Advanced && !thisRef.tabs.Hidden() && !thisRef.taxRow.Hidden()
 	})
 	driver.Wait(func() bool {
-		return strings.Contains(driver.Screen(), "2 Office") && strings.Contains(driver.Screen(), "Office tax %")
+		return strings.Contains(driver.Screen(), " Programmer ") && strings.Contains(driver.Screen(), "Office tax %")
 	})
 	screen := driver.Screen()
 	equals := ui.NodeOf(thisRef.buttons[calcapi.KeyEquals]).Bounds()
-	if tabs := lineOf(screen, "2 Office"); tabs <= equals.Y || tabs <= lineOf(screen, "Office tax %") {
+	if tabs := lineOf(screen, " Programmer "); tabs <= equals.Y || tabs <= lineOf(screen, "Office tax %") {
 		t.Fatalf("the tabs (line %d) are not under the keys (= on line %d) and the tax rate:\n%s", tabs, equals.Y, screen)
 	}
 	screenshot(t, driver, "tui-controls.txt")
-	driver.Press("ctrl+e")
+	driver.Press("tab") // the tax rate, as in the window (no key of its own)
 	driver.Wait(func() bool { return thisRef.taxRate.Focused() })
 	driver.Press("ctrl+a") // nothing bound: the field's
 	thisRef.taxRate.SetText("")
@@ -774,7 +789,7 @@ func TestTheWindowsControls(t *testing.T) {
 }
 
 // TestEveryKeyOnASmallTerminal: in an 80x24 terminal, advanced (the top
-// line, Office's tax rate, the tabs and the hints round the keypad), every
+// line, Office's tax rate and the tabs round the keypad), every
 // tab's every key is on the screen, inside the calculator's frame (the
 // pre-try gate's terminal cut Simple's last row, 2026-11-17).
 func TestEveryKeyOnASmallTerminal(t *testing.T) {
@@ -800,4 +815,174 @@ func TestEveryKeyOnASmallTerminal(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestTheWindowsKeysAlone: the terminal has the window's keys and no
+// other (the owner, 2026-11-18): Ctrl+C copies the value (it quit the
+// program before), Ctrl+V types the clipboard's text; Ctrl+K, Ctrl+G,
+// Ctrl+E, c and F5, the terminal's own, do nothing; Office's total
+// (Ctrl+Enter) is on Alt+Enter too, for a terminal that cannot send it;
+// the top line's close ends the program.
+func TestTheWindowsKeysAlone(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeSimple, nil)
+	showTape(t, driver, thisRef)
+	driver.Type("12+3")
+	driver.Press("enter")
+	driver.Wait(func() bool { return thisRef.state.Evaluated && len(thisRef.state.Tape) == 1 })
+	driver.Press("ctrl+c")
+	driver.Wait(func() bool { return driver.App.Clipboard().Paste() == "15" })
+	if quit(driver) {
+		t.Fatal("Ctrl+C quit the terminal UI")
+	}
+	for _, name := range []string{"tape.clear", "settings.grouping", "settings.tax", "app.quit", "app.redraw"} {
+		if command, ok := driver.App.Command(name); ok && len(command.Keys) > 0 {
+			t.Errorf("%s still has keys %v", name, command.Keys)
+		}
+	}
+	before := thisRef.state
+	driver.Press("ctrl+k", "ctrl+g", "ctrl+e", "f5", "ctrl+right", "ctrl+pagedown")
+	driver.Type("c")
+	driver.Settle()
+	if len(thisRef.state.Tape) != 1 || thisRef.state.Settings != before.Settings || thisRef.state.Mode != before.Mode || thisRef.taxRate.Focused() {
+		t.Fatalf("a key the window has not did something: %+v", thisRef.state)
+	}
+	if !thisRef.display.Focused() {
+		t.Fatal("the keys left the keypad")
+	}
+	// Ctrl+V types what the clipboard holds (here the value copied)
+	driver.Press("escape")
+	driver.Wait(func() bool { return thisRef.state.Display == "0" })
+	driver.Press("ctrl+v")
+	driver.Wait(func() bool { return thisRef.state.Display == "15" })
+
+	// Office's total, Ctrl+Enter, and Alt+Enter where it cannot be sent
+	driver.Press("alt+2")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeOffice })
+	driver.Type("10+20+")
+	driver.Press("alt+enter")
+	driver.Wait(func() bool {
+		tape := thisRef.state.Tape
+		return len(tape) > 0 && tape[len(tape)-1].Mark == "*"
+	})
+
+	// the close quits, reached from the keys with Shift+Tab (no key of its
+	// own, as the window's)
+	driver.Press("escape", "shift+tab")
+	driver.Wait(thisRef.close.Focused)
+	driver.Press("space")
+	driver.Wait(func() bool { return quit(driver) })
+}
+
+// quit says whether the app has ended.
+func quit(driver *uitest.Driver) bool {
+	select {
+	case <-driver.App.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+// TestLegacyKeys: the Alt stand-ins are for the keys an older terminal
+// cannot send, and for no other.
+func TestLegacyKeys(t *testing.T) {
+	for key, want := range map[string]string{
+		"ctrl+tab": "alt+tab", "ctrl+shift+tab": "alt+shift+tab", "Ctrl+Enter": "alt+enter", "ctrl+shift+z": "alt+shift+z",
+		"ctrl+1": "alt+1", "ctrl+,": "alt+,", "ctrl+m": "alt+m",
+		"ctrl+z": "", "ctrl+y": "", "Ctrl+r": "", "Ctrl+Alt+1": "", "Alt+1": "", "Enter": "", "insert": "",
+	} {
+		if got := legacyKey(key); got != want {
+			t.Errorf("legacyKey(%q) = %q, not %q", key, got, want)
+		}
+		if want != "" {
+			if _, err := input.ParseKey(want); err != nil {
+				t.Errorf("%q: %v", want, err)
+			}
+		}
+	}
+}
+
+// TestSettingsLightOrDark: Settings on the top line offers Light, the
+// default, and Dark, the window's Appearance in a terminal; a pick applies
+// at once and is kept in the program's own file, read at the next start.
+func TestSettingsLightOrDark(t *testing.T) {
+	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
+	driver.App.Do(func() { driver.App.SetTheme(themeOf("light")) }) // as run() starts
+	thisRef.themePath = filepath.Join(t.TempDir(), "office-calculator", themeFileName)
+	if readTheme(thisRef.themePath) != "light" {
+		t.Fatalf("no file: %q, not light", readTheme(thisRef.themePath))
+	}
+	click(driver, thisRef.settings)
+	driver.Wait(func() bool { return thisRef.themes != nil && strings.Contains(driver.Screen(), "Appearance") })
+	screen := driver.Screen()
+	if !strings.Contains(screen, "Light") || !strings.Contains(screen, "Dark") || strings.Contains(screen, "terminal") || thisRef.themes.Selected() != 0 {
+		t.Fatalf("Appearance is not Light (picked) and Dark alone:\n%s", screen)
+	}
+	screenshot(t, driver, "tui-settings.txt")
+	box := ui.NodeOf(thisRef.themes).Bounds()
+	blank := ui.Point{X: box.X + 20, Y: box.Y} // right of "Light", inside the dialog
+	light := driver.Cell(blank.X, blank.Y)
+	if strings.TrimSpace(light.Text) != "" || light.Style.Background == "" {
+		t.Fatalf("not a blank cell of the light dialog: %+v", light)
+	}
+	thisRef.themes.Focus()
+	driver.Press("down", "space")
+	driver.Wait(func() bool { return readTheme(thisRef.themePath) == "dark" })
+	if driver.App.Theme().Background != ui.DarkTheme().Background {
+		t.Errorf("Dark picked, the screen not drawn dark")
+	}
+	// the open dialog too, its blank cells as well (R303's workaround)
+	driver.Settle()
+	if after := driver.Cell(blank.X, blank.Y); after.Style.Background == light.Style.Background {
+		t.Errorf("a blank cell of the dialog kept the light surface: %+v", after)
+	}
+	driver.Press("escape")
+	driver.Wait(thisRef.display.Focused)
+	if data, _ := os.ReadFile(thisRef.themePath); strings.TrimSpace(string(data)) != `{"theme":"dark"}` {
+		t.Errorf("the theme file: %s", data)
+	}
+	os.WriteFile(thisRef.themePath, []byte(`{"theme":"terminal"}`), 0o600)
+	if readTheme(thisRef.themePath) != "light" {
+		t.Errorf("a theme not offered is not light")
+	}
+}
+
+// TestRowActionUnderTheTable: a table whose rows have an action (Currency's
+// rates set by hand) has the window's button under it, greyed while no
+// row is selected (R298: no reader to check it), and Delete on the
+// selected row; no hint line, and
+// Enter on a row does nothing (the window's has neither).
+func TestRowActionUnderTheTable(t *testing.T) {
+	driver, thisRef := start(t, calcapi.ModeCurrency, nil)
+	ctx := context.Background()
+	for _, field := range []calcapi.FieldValue{{ID: "manual-currency", Value: "USD"}, {ID: "manual-rate", Value: "1.1"}} {
+		if _, err := thisRef.calculator.SetField(ctx, field); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := thisRef.calculator.Act(ctx, calcapi.ActionInput{ID: "set-rate"}); err != nil {
+		t.Fatal(err)
+	}
+	var section *sectionView
+	driver.Wait(func() bool {
+		for _, view := range thisRef.panel.sections {
+			if view.remove != nil && view.data != nil && len(view.data.Rows) == 1 {
+				section = view
+			}
+		}
+		return section != nil
+	})
+	if strings.Contains(driver.Screen(), "Enter or Delete") {
+		t.Fatalf("the hint line is still there:\n%s", driver.Screen())
+	}
+	section.table.SetSelected(0)
+	section.greyRemove()
+	section.table.Focus()
+	driver.Press("enter")
+	driver.Settle()
+	if len(section.data.Rows) != 1 {
+		t.Fatal("Enter on a row removed it")
+	}
+	click(driver, section.remove)
+	driver.Wait(func() bool { return len(section.data.Rows) == 0 })
 }

@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/fonts/fonts.css">
   <style>
     :root {
+      color-scheme: light;
       --bg: #eef0f3; --panel: #ffffff; --lcd: #f7f9f4; --lcd-border: #d5dbcf;
       --text: #1d232b; --muted: #6b7380; --accent: #2b5fb4; --danger: #c22f2f;
       --key: #ffffff; --key-border: #d9dde3; --key-hover: #f2f4f7;
@@ -16,16 +17,17 @@
       --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.06);
       --mono: "GoFramework Code", ui-monospace, "SF Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #15181d; --panel: #1e232a; --lcd: #1a1f17; --lcd-border: #2f3a2a;
-        --text: #e7eaee; --muted: #8b94a1; --accent: #7aa7ff; --danger: #ff7070;
-        --key: #262c34; --key-border: #313843; --key-hover: #2e353f;
-        --key-operator: #23324a; --key-function: #2a3039; --key-memory: #213027; --key-control: #3a2526;
-        --key-equals: #3d72d1; --key-equals-text: #ffffff;
-        --chip: #2c3725; --chip-text: #c3d3b4;
-        --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.3);
-      }
+    /* Light, the default, or Dark, picked in Settings › Appearance (kept in
+       this browser): the window's own theme, the owner's two for a page */
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #15181d; --panel: #1e232a; --lcd: #1a1f17; --lcd-border: #2f3a2a;
+      --text: #e7eaee; --muted: #8b94a1; --accent: #7aa7ff; --danger: #ff7070;
+      --key: #262c34; --key-border: #313843; --key-hover: #2e353f;
+      --key-operator: #23324a; --key-function: #2a3039; --key-memory: #213027; --key-control: #3a2526;
+      --key-equals: #3d72d1; --key-equals-text: #ffffff;
+      --chip: #2c3725; --chip-text: #c3d3b4;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.3);
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -55,6 +57,26 @@
     .bar button[aria-pressed=true] { background: var(--accent); color: var(--key-equals-text); border-color: transparent; font-weight: 600; }
     .bar button:disabled { opacity: 0.45; cursor: default; background: var(--panel); }
     .bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    /* show tape, advanced, Undo, Redo and Settings are icons, as the
+       window's (the framework's IconTape, IconMoreFunctions, IconUndo,
+       IconRedo, IconSettings); 1k sep is words */
+    .bar button.icon { padding: 3px 6px; line-height: 0; }
+    .bar button.icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .bar button.icon svg .surface { fill: var(--panel); }
+    .bar button[aria-pressed=true] svg .surface { fill: var(--accent); }
+
+    /* Settings, as the window's own: Appearance, Light or Dark */
+    dialog.settings-dialog {
+      border: 1px solid var(--key-border); border-radius: 12px; padding: 16px; width: min(440px, calc(100vw - 32px));
+      background: var(--panel); color: var(--text); box-shadow: var(--shadow);
+    }
+    dialog.settings-dialog::backdrop { background: rgba(0,0,0,.25); }
+    dialog.settings-dialog h2 { font-size: 16px; margin: 0 0 10px; }
+    dialog.settings-dialog [role=tab] { font: inherit; font-size: 14px; border: 0; border-bottom: 2px solid var(--accent); background: transparent; color: var(--text); padding: 2px 4px 4px; margin-bottom: 10px; font-weight: 600; }
+    dialog.settings-dialog p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+    dialog.settings-dialog label { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+    dialog.settings-dialog .buttons { display: flex; justify-content: flex-end; margin-top: 14px; }
+    dialog.settings-dialog .buttons button { font: inherit; font-size: 13px; border-radius: 7px; padding: 5px 14px; cursor: pointer; background: var(--key-equals); color: var(--key-equals-text); border: 0; font-weight: 600; }
 
     /* the tab bar, at the foot (as the desktop UI's): scrolls sideways when
        the screen is narrow */
@@ -148,9 +170,14 @@
     .table th { color: var(--muted); font-weight: 600; }
     .table .numeric { text-align: right; font-variant-numeric: tabular-nums; }
     .table tfoot td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--key-border); }
-    .table td.row-action { width: 1%; text-align: right; }
-    .table td.row-action button { font: inherit; font-size: 12px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--key-border); background: var(--key); color: var(--muted); cursor: pointer; }
-    .table td.row-action button:hover { color: var(--danger); border-color: var(--danger); }
+    .table table:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .table tr.selectable { cursor: pointer; }
+    .table tr.selectable:hover td { background: var(--key-hover); }
+    .table tr[aria-selected=true] td { background: var(--key-operator); }
+    .table .row-action-bar { display: flex; justify-content: flex-end; margin-top: 6px; }
+    .table button.row-action { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 7px; border: 1px solid var(--key-border); background: var(--key); color: var(--text); cursor: pointer; }
+    .table button.row-action:hover:not(:disabled) { background: var(--key-hover); }
+    .table button.row-action:disabled { opacity: .45; cursor: default; }
     .table td.cell-action { padding: 2px; }
     .table td.cell-action button { font: inherit; font-family: var(--mono); width: 100%; min-width: 1.8em; padding: 2px 0; border-radius: 5px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer; }
     .table td.cell-action button:hover { border-color: var(--key-border); background: var(--key-hover); }
@@ -188,9 +215,6 @@
     .tape li .mark { display: inline-block; min-width: 1.8em; margin-left: 6px; text-align: left; color: var(--muted); font-weight: 600; }
     .tape li.total { border-top: 1px dashed var(--key-border); border-radius: 0; }
     .tape li.total .result { font-weight: 800; }
-    .tape .empty { color: var(--muted); font-size: 13px; padding: 8px; }
-    .tape footer { border-top: 1px solid var(--key-border); margin-top: 8px; padding-top: 8px; display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
-    .tape footer b { color: var(--text); font-variant-numeric: tabular-nums; }
     @media (max-width: 760px) { .tape { position: static; max-height: 60vh; } }
 
     .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
@@ -200,11 +224,12 @@
 <body>
   <main class="no-tape">
     <header class="bar" aria-label="Controls">
-      <button type="button" class="toggle" id="show-tape" aria-pressed="false" title="show tape: every sum worked out, beside the keys">show tape</button>
-      <button type="button" class="toggle" id="advanced" aria-pressed="false" title="advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date &amp; units">advanced</button>
+      <button type="button" class="toggle icon" id="show-tape" aria-pressed="false" aria-label="show tape" title="show tape: every sum worked out, beside the keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="surface" d="M6 3H18V19L16 21L14 19L12 21L10 19L8 21L6 19Z"/><path d="M9 7H15M9 10.5H15M11 14H15"/></svg></button>
+      <button type="button" class="toggle icon" id="advanced" aria-pressed="false" aria-label="advanced" title="advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date &amp; units"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="surface" x="3.5" y="3.5" width="7" height="7" rx="1"/><rect class="surface" x="13.5" y="3.5" width="7" height="7" rx="1"/><rect class="surface" x="3.5" y="13.5" width="7" height="7" rx="1"/><path d="M17 13.5V20.5M13.5 17H20.5"/></svg></button>
       <button type="button" class="toggle" id="grouping" aria-pressed="true" title="Thousands separators: group the digits by thousands, 1,234,567">1k sep</button>
-      <button type="button" id="undo" title="Undo: take back the last change (Ctrl+Z)" disabled>Undo</button>
-      <button type="button" id="redo" title="Redo: make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)" disabled>Redo</button>
+      <button type="button" class="icon" id="undo" aria-label="Undo" title="Undo: take back the last change (Ctrl+Z)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 9H14.5A5 5 0 0 1 14.5 19H9"/><path d="M11.5 5.5L8 9L11.5 12.5"/></svg></button>
+      <button type="button" class="icon" id="redo" aria-label="Redo" title="Redo: make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 9H9.5A5 5 0 0 0 9.5 19H15"/><path d="M12.5 5.5L16 9L12.5 12.5"/></svg></button>
+      <button type="button" class="icon" id="settings" aria-label="Settings" title="Settings: the theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="surface" d="M10.6 2.9H13.4L14.1 5.6L16.4 6.6L18.8 5.2L20.8 7.2L19.4 9.6L20.4 11.9L23.1 12.6V12.6L20.4 13.4L19.4 15.7L20.8 18.1L18.8 20.1L16.4 18.7L14.1 19.7L13.4 22.4H10.6L9.9 19.7L7.6 18.7L5.2 20.1L3.2 18.1L4.6 15.7L3.6 13.4L0.9 12.6L3.6 11.9L4.6 9.6L3.2 7.2L5.2 5.2L7.6 6.6L9.9 5.6Z" transform="translate(12 12.6) scale(.92) translate(-12 -12.6)"/><circle cx="12" cy="12.6" r="2.75"/></svg></button>
     </header>
     <section class="card calculator" id="calculator" role="tabpanel">
       <div class="lcd" role="status" aria-live="polite">
@@ -221,9 +246,8 @@
       </div>
     </section>
     <section class="card tape" aria-label="Tape">
-      <header><h2>Tape</h2><button id="clear-tape" title="Forget the tape and the grand total">Clear tape</button></header>
+      <header><h2>Tape</h2><button id="clear-tape">Clear tape</button></header>
       <ol id="tape"></ol>
-      <footer><span>Grand total</span><b id="grand-total">0</b></footer>
     </section>
     <nav class="tabs" id="tabs" role="tablist" aria-label="Calculators" hidden></nav>
   </main>
@@ -231,6 +255,16 @@
     <h2>Session ended</h2>
     <p>This page's session has ended. To open a new one, run <code>office-calculator-wui open</code> in a terminal.</p>
   </section>
+  <dialog class="settings-dialog" id="settings-dialog" aria-labelledby="settings-title">
+    <h2 id="settings-title">office-calculator settings</h2>
+    <div role="tablist"><button type="button" role="tab" aria-selected="true" tabindex="-1">Appearance</button></div>
+    <div role="tabpanel">
+      <p>A theme picked here is this calculator's alone (kept in this browser) and applies at once. Until one is picked the calculator is light.</p>
+      <label><input type="radio" name="theme" value="light" checked> Light</label>
+      <label><input type="radio" name="theme" value="dark"> Dark</label>
+    </div>
+    <div class="buttons"><button type="button" id="settings-close">Close</button></div>
+  </dialog>
   <div class="toast" id="toast" role="status"></div>
   <script type="module" src="/app.js"></script>
 </body>

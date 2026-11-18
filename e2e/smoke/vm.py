@@ -35,11 +35,15 @@ def smoke(s):
         page.wait("the display shows 0 and the keypad is drawn",
                   "document.querySelector('#display')?.textContent === '0' && document.querySelectorAll('#keypad button').length >= 20")
         # the desktop UI's title bar as the page's top bar, in its order
-        # (the GUI signed off, 2026-11-16), at its right end
-        page.wait("the top bar: show tape, advanced, 1k sep, Undo, Redo",
-                  "[...document.querySelectorAll('header.bar button')].map(b => b.textContent).join('|') === 'show tape|advanced|1k sep|Undo|Redo'")
+        # (the GUI signed off, 2026-11-16), at its right end; icons where
+        # the window has icons, their names its own (2026-11-18)
+        page.wait("the top bar: show tape, advanced, 1k sep, Undo, Redo, Settings",
+                  "[...document.querySelectorAll('header.bar button')].map(b => b.getAttribute('aria-label') || b.textContent).join('|') === 'show tape|advanced|1k sep|Undo|Redo|Settings'")
+        page.wait("icons but for 1k sep", "[...document.querySelectorAll('header.bar button')].map(b => b.querySelector('svg') ? 'i' : 'w').join('') === 'iiwiii'")
         page.wait("the bar's controls at the right", "(() => { const b = document.querySelector('header.bar').getBoundingClientRect();"
-                                                     " const r = document.querySelector('#redo').getBoundingClientRect(); return b.right - r.right < 4; })()")
+                                                     " const r = document.querySelector('#settings').getBoundingClientRect(); return b.right - r.right < 4; })()")
+        page.wait("light, the system's dark scheme or not; no Grand total, no sentence in the empty tape",
+                  "!document.documentElement.dataset.theme && !document.querySelector('#grand-total') && document.querySelectorAll('#tape li').length === 0")
         page.wait("1k sep on, Undo off", "document.querySelector('#grouping').getAttribute('aria-pressed') === 'true' && document.querySelector('#undo').disabled")
         page.shot("main")
     with s.step("GUI: the window opens at the basic calculator's size", critical=True):
@@ -186,7 +190,7 @@ def smoke(s):
         page.key("Enter")
         if tui is not None:
             s.wait("the terminal's tabs at the foot, the rate set in the page, the keypad's last row in sight",
-                   lambda: "Office tax % 18" in tui.screen_text() and "2 Office" in tui.screen_text() and "±" in tui.screen_text(), timeout=8,
+                   lambda: "Office tax % 18" in tui.screen_text() and " Office   TAX" in tui.screen_text() and "±" in tui.screen_text(), timeout=8,
                    seen=lambda: tui.screen_text()[-600:])
             tui.shot("advanced")
         page.shot("advanced")
@@ -217,14 +221,41 @@ def smoke(s):
         # fit the calculator in it, as it should.
         gui.shot("after-settings", may_grow=True)
 
-    with s.step("web: the page follows a dark colour scheme"):
+    luma = ("(() => { const c = getComputedStyle(document.body).backgroundColor.match(/[0-9.]+/g).map(Number);"
+            " return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; })()")
+    with s.step("web: Light whatever the system's scheme; Settings › Appearance offers Light and Dark, Dark kept in the browser"):
         page.dark(True)
-        page.wait("a dark background", "(() => { const c = getComputedStyle(document.body).backgroundColor.match(/[0-9.]+/g).map(Number);"
-                                        " return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 80; })()")
+        time.sleep(0.3)
+        s.check(page.eval(luma) > 160, "light under a dark system scheme (the page's own theme, Light by default)", page.eval(luma))
+        page.press("#settings")
+        page.wait("Settings open, Light and Dark alone, Light picked",
+                  "document.querySelector('#settings-dialog').open && [...document.querySelectorAll('#settings-dialog input[name=theme]')].map(r => r.value + (r.checked ? '*' : '')).join('|') === 'light*|dark'")
+        page.shot("settings")
+        page.press("#settings-dialog input[value=dark]")
+        page.wait("a dark background", luma + " < 80")
+        page.press("#settings-close")
+        page.wait("Settings closed", "!document.querySelector('#settings-dialog').open")
         page.shot("dark")
+        try:
+            page.eval("setTimeout(() => location.reload(), 50), true")
+        except Exception:
+            pass
+        time.sleep(1.5)
+        page.wait("still dark after a reload", "document.querySelector('#display')?.textContent !== undefined && " + luma + " < 80")
+        page.press("#settings")
+        page.press("#settings-dialog input[value=light]")
+        page.press("#settings-close")
+        page.wait("light again", luma + " > 160")
         page.dark(False)
-    with s.step("TUI: Ctrl+C quits, the others go on"):
+    with s.step("TUI: Ctrl+C copies the value, as the window's (it quit before)"):
         tui.key("c", mods=["ctrl"])
+        s.wait("the copy's notice", lambda: "Copied" in tui.screen_text(), timeout=8, seen=lambda: tui.screen_text()[-400:])
+        s.check(tui.alive() and tui.windows(), "the terminal UI goes on")
+        tui.shot("copied")
+    with s.step("TUI: the top line's × (Shift+Tab from the keys, Space) ends it, the others go on"):
+        tui.key("Escape")
+        tui.key("Tab", mods=["shift"])
+        tui.key("space")
         s.wait("the terminal UI ended", lambda: not tui.alive() or not tui.windows(), timeout=10)
         page.wait("two UIs", "document.querySelector('#status')?.textContent.includes('2 UIs')")
     with s.step("GUI: closing the window ends it, the daemon serves on"):

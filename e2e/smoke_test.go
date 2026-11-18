@@ -92,10 +92,14 @@ func TestSmoke(t *testing.T) {
 		tui = startTTY(top, "tui", tuiBinary, places.Environ(), "--daemon", socket)
 		// the desktop UI's title bar on the top line, in its order (the GUI
 		// signed off, 2026-11-16)
-		tui.waitFor(t, "main screen", smokeWait, "show tape", "advanced", "1k sep", "Undo", "Redo")
+		tui.waitFor(t, "main screen", smokeWait, "show tape", "advanced", "1k sep", "Undo", "Redo", "Settings", "×")
 		top := strings.SplitN(tui.text(), "\n", 2)[0]
-		if !inOrder(top, "show tape", "advanced", "1k sep", "Undo", "Redo") {
-			t.Fatalf("the top line is not show tape, advanced, 1k sep, Undo, Redo:\n%s", top)
+		if !inOrder(top, "show tape", "advanced", "1k sep", "Undo", "Redo", "Settings", "×") {
+			t.Fatalf("the top line is not show tape, advanced, 1k sep, Undo, Redo, Settings, ×:\n%s", top)
+		}
+		// the window's keys alone: no line of key hints (the owner, 2026-11-18)
+		if screen := tui.text(); strings.Contains(screen, "^") || strings.Contains(screen, "Quit") {
+			t.Fatalf("key hints the window has not:\n%s", screen)
 		}
 		web.wait(t, "two UIs connected", func(s calcapi.State) bool { return s.Clients == 2 })
 		tui.save("main")
@@ -137,17 +141,17 @@ func TestSmoke(t *testing.T) {
 	step(t, "terminal: advanced shows every tab, at the foot, and Office's tax rate under the keys", func(t *testing.T) {
 		tui.click(t, "advanced")
 		web.wait(t, "nine tabs", func(s calcapi.State) bool { return s.Settings.Advanced && len(s.Modes) == 9 })
-		tui.waitFor(t, "the tab bar", smokeWait, "2 Office", "7 Programmer", "Office tax %")
+		tui.waitFor(t, "the tab bar", smokeWait, " Office   TAX", " Programmer ", "Office tax %")
 		_, equals, _ := tui.where("±")
 		_, tax, _ := tui.where("Office tax %")
-		_, tabs, _ := tui.where("2 Office")
+		_, tabs, _ := tui.where(" Office   TAX")
 		if !(equals < tax && tax < tabs) {
 			t.Fatalf("not the keys (row %d), the tax rate (%d), the tabs (%d) down the screen:\n%s", equals, tax, tabs, tui.text())
 		}
 		tui.save("advanced")
 	})
-	step(t, "terminal: Office's tax rate set in its field (Ctrl+E)", func(t *testing.T) {
-		tui.send(t, ctrl('e'))
+	step(t, "terminal: Office's tax rate set in its field (Tab)", func(t *testing.T) {
+		tui.send(t, "\t")
 		time.Sleep(50 * time.Millisecond)
 		tui.send(t, strings.Repeat(keyBackspace, 4))
 		tui.typeText(t, "19")
@@ -175,14 +179,23 @@ func TestSmoke(t *testing.T) {
 		tui.click(t, "Redo")
 		web.wait(t, "made again", func(s calcapi.State) bool { return s.Display == "30" && !s.CanRedo })
 	})
-	step(t, "terminal: 1k sep off (a click) and on (Ctrl+G)", func(t *testing.T) {
+	step(t, "terminal: 1k sep off and on (a click; Ctrl+G is no key)", func(t *testing.T) {
 		tui.send(t, keyEscape)
 		tui.typeText(t, "1234567")
 		web.wait(t, "grouped", func(s calcapi.State) bool { return s.Display == "1,234,567" })
 		tui.click(t, "1k sep")
 		web.wait(t, "not grouped", func(s calcapi.State) bool { return !s.Settings.Grouping && s.Display == "1234567" })
 		tui.send(t, ctrl('g'))
+		time.Sleep(100 * time.Millisecond)
+		if s := state(); s.Settings.Grouping {
+			t.Fatal("Ctrl+G, a key the window has not, turned the separators")
+		}
+		tui.click(t, "1k sep")
 		web.wait(t, "grouped again", func(s calcapi.State) bool { return s.Settings.Grouping && s.Display == "1,234,567" })
+		tui.send(t, "\x1b[<35;1;20M") // the mouse off the toggle: its tip goes
+		// Ctrl+C copies the value, as in the window: the program goes on
+		tui.send(t, ctrl('c'))
+		tui.waitFor(t, "the copy's notice", smokeWait, "Copied 1,234,567")
 	})
 	step(t, "web: what the web types shows in the terminal", func(t *testing.T) {
 		if _, err := web.calculator.SetMode(ctx, calcapi.ModeSimple); err != nil {
@@ -224,8 +237,33 @@ func TestSmoke(t *testing.T) {
 		tui.click(t, "advanced")
 		web.wait(t, "Simple alone", func(s calcapi.State) bool { return !s.Settings.Advanced && len(s.Modes) == 1 })
 	})
-	step(t, "terminal: Ctrl+C quits, the daemon goes on", func(t *testing.T) {
-		tui.quit(t, ctrl('c'))
+	step(t, "terminal: Settings picks Dark, kept in the program's own file", func(t *testing.T) {
+		tui.click(t, "Settings")
+		tui.waitFor(t, "Appearance", smokeWait, "Appearance", "Light", "Dark")
+		if strings.Contains(tui.text(), "terminal") {
+			t.Fatalf("a theme other than Light and Dark:\n%s", tui.text())
+		}
+		tui.save("settings")
+		tui.click(t, "Dark")
+		file := filepath.Join(places.Config, "office-calculator", "office-calculator-tui-theme.json")
+		deadline := time.Now().Add(smokeWait)
+		for data, _ := os.ReadFile(file); !strings.Contains(string(data), "dark"); data, _ = os.ReadFile(file) {
+			if time.Now().After(deadline) {
+				t.Fatalf("no dark in %s: %q\n%s", file, data, tui.text())
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		tui.save("dark")
+		tui.send(t, keyEscape)
+	})
+	step(t, "terminal: the top line's × quits, the daemon goes on", func(t *testing.T) {
+		time.Sleep(100 * time.Millisecond)
+		tui.click(t, "×")
+		select {
+		case <-tui.ended:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("× did not end the terminal UI:\n%s", tui.text())
+		}
 		web.wait(t, "one UI left", func(s calcapi.State) bool { return s.Clients == 1 })
 	})
 }

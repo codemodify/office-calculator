@@ -6,28 +6,34 @@
 //	office-calculator-tui --daemon ws://host:50110/clients
 //
 // The top line is the desktop UI's title bar: at its end "show tape",
-// "advanced" and "1k sep", toggles lit while on, then Undo and Redo (the
-// owner's order for the window, 2026-11-16). The tabs are the daemon's
-// (calcapi.Mode), in a bar at the foot as the window has them: Alt+1 to
-// Alt+9 show one, Ctrl+Tab and Ctrl+Shift+Tab (where the terminal tells
-// them), Ctrl+Left and Ctrl+Right (or Ctrl+Page Up and Ctrl+Page Down) the
-// one before and after, a click on its title too. It starts basic, Simple
-// alone and no tab bar; "advanced" shows every tab or Simple's alone
-// again, and "show tape" the tape, in every renderer (a click, or Tab to
-// the toggle and Space; neither has a key of its own). While advanced,
-// Office's tax rate is a field under the keys (Ctrl+E goes to it).
-// The keys are the tab's
+// "advanced" and "1k sep", toggles lit while on, then Undo, Redo and
+// Settings (the owner's order for the window, 2026-11-16), and the
+// window's close, which ends the program (the daemon goes on). The tabs
+// are the daemon's (calcapi.Mode), in a bar at the foot as the window has
+// them: Alt+1 to Alt+9 show one, Ctrl+Tab and Ctrl+Shift+Tab the one after
+// and before, a click on its title too. It starts basic, Simple alone and
+// no tab bar; "advanced" shows every tab or Simple's alone again, and
+// "show tape" the tape, in every renderer (a click, or Tab to the toggle
+// and Space; neither has a key of its own). While advanced, Office's tax
+// rate is a field under the keys. Settings picks the theme, Light (the
+// default) or Dark.
+//
+// The keys are exactly the window's (the owner, 2026-11-18): the tab's
 // keypad's (calcapi.Keypad): the digits and operators as typed, Enter for
 // =, Backspace, Escape for AC, Delete for CE, Ctrl+R, Ctrl+P, Ctrl+Q,
-// Ctrl+L for the memory, and the tab's own; text pasted is typed in.
-// Ctrl+Z is Undo, Ctrl+Y (or Ctrl+Shift+Z) Redo, the daemon's, for every
-// renderer (in a field, its own text's; no key suspends the program). A
-// tab's form (calcapi.Panel) is reached with Tab, its fields committed by
-// Enter or by leaving them (a second Enter, or Ctrl+Enter, presses the
-// section's primary button), Escape going back to the keypad; a table's
-// row has Enter and Delete for its action, a bit table's cell Left, Right,
-// Enter, Space and a click. The mouse clicks the keys, and a line of the
-// tape recalls its result; resting on a tab or a key shows what it does.
+// Ctrl+L for the memory, and the tab's own; Ctrl+C copies the value,
+// Ctrl+V types the clipboard's text (text pasted by the terminal is typed
+// too); Ctrl+Z is Undo, Ctrl+Y (or Ctrl+Shift+Z) Redo, the daemon's, for
+// every renderer (in a field, its own text's; no key suspends the program
+// or quits it). A terminal without the kitty keyboard protocol cannot send
+// some of them: Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Shift+Z and Ctrl+Enter are
+// also on Alt with the same key (legacyKey). A tab's form (calcapi.Panel)
+// is reached with Tab, its fields committed by Enter or by leaving them (a
+// second Enter, or Ctrl+Enter, presses the section's primary button),
+// Escape going back to the keypad; a table's selected row has Delete and
+// a button under the table for its action, a bit table's cell Left,
+// Right, Enter, Space and a click. The mouse clicks the keys, and a line
+// of the tape recalls its result; resting on a control shows what it does.
 package main
 
 import (
@@ -97,7 +103,8 @@ func run(given *flags) error {
 	defer quit()
 
 	app := ui.New(ui.Options{Mouse: ui.MouseAll, Title: "office-calculator"})
-	view := &view{app: app, ctx: ctx}
+	view := &view{app: app, ctx: ctx, themePath: themeFile()}
+	app.SetTheme(themeOf(readTheme(view.themePath))) // Light until Dark is picked
 	view.calculator = link.Start(ctx, link.Options{
 		Address: address, Name: "terminal", Version: Version, Token: token,
 		Ensure: given.Daemon == "", // the default address: started when it does not answer (R115)
@@ -131,27 +138,32 @@ type view struct {
 	tabKeys  []string // the app's commands of the tabs' keys (Alt+1…), by name
 	keyKeys  []string // the display's and the tape's commands of the tab shown's keys, by name
 
-	tips  *widgets.Tooltips
-	hints *widgets.KeyHints
-	// the top line, the window's title bar: the toggles, Undo and Redo
+	tips *widgets.Tooltips
+	// the top line, the window's title bar: the toggles, Undo, Redo,
+	// Settings and the close
 	showTape *widgets.Button // Settings.Tape
 	advanced *widgets.Button // Settings.Advanced
 	grouping *widgets.Button // Settings.Grouping, "1k sep"
 	undo     *widgets.Button
 	redo     *widgets.Button
-	taxRow   *ui.Flex       // Office's tax rate, under the keys while advanced
-	taxRate  *widgets.Input // its field
-	tabs     *widgets.Tabs
-	choosing bool // the tabs are being set to the daemon's, not chosen
-	display  *display
-	keys     *ui.Flex // the keypad, or a form tab's panel
-	grid     *ui.Grid
-	buttons  map[string]*widgets.Button
-	frame    *ui.Flex // the display and the keypad
-	side     *ui.Flex // the panel beside the keypad, over the tape
-	panel    *panel
-	tape     *widgets.List
-	tapeBox  *ui.Flex
+	settings *widgets.Button
+	close    *widgets.Button
+	// the theme: where it is kept ("" nowhere), Settings' choice of it
+	themePath string
+	themes    *widgets.RadioGroup
+	taxRow    *ui.Flex       // Office's tax rate, under the keys while advanced
+	taxRate   *widgets.Input // its field
+	tabs      *widgets.Tabs
+	choosing  bool // the tabs are being set to the daemon's, not chosen
+	display   *display
+	keys      *ui.Flex // the keypad, or a form tab's panel
+	grid      *ui.Grid
+	buttons   map[string]*widgets.Button
+	frame     *ui.Flex // the display and the keypad
+	side      *ui.Flex // the panel beside the keypad, over the tape
+	panel     *panel
+	tape      *widgets.List
+	tapeBox   *ui.Flex
 	// the tape's head: Clear tape
 	clearTape *widgets.Button
 }
@@ -162,7 +174,6 @@ func (thisRef *view) build() ui.Widget {
 	})
 	thisRef.display.SetPadding(ui.Symmetric(0, 1))
 	thisRef.tips = widgets.AddTooltips(thisRef.app)
-	thisRef.hints = widgets.NewKeyHints()
 
 	// the tabs are a bar: what a tab shows is below it, the same widgets
 	// for every tab
@@ -177,10 +188,10 @@ func (thisRef *view) build() ui.Widget {
 	thisRef.keys = ui.Column()
 	thisRef.keys.SetHeight(ui.Fill(1))
 	// Office's tax rate, under the keys while advanced, as the window's
-	// "Office tax %": Enter sets it, Escape goes back to the keys
+	// "Office tax %": Enter sets it, Escape goes back to the keys; Tab or
+	// a click comes here, as in the window
 	thisRef.taxRate = widgets.NewInput("20")
 	thisRef.taxRate.SetWidth(ui.Cells(8))
-	thisRef.taxRate.SetTabStop(false) // Tab goes from the keys to the tab's form; Ctrl+E or a click comes here
 	thisRef.taxRate.OnSubmit(func(text string) {
 		thisRef.setting(func(settings *calcapi.Settings) { settings.TaxRate = strings.TrimSuffix(strings.TrimSpace(text), "%") })
 		thisRef.display.Focus()
@@ -194,7 +205,7 @@ func (thisRef *view) build() ui.Widget {
 	thisRef.taxRow.SetPadding(ui.Symmetric(0, 1))
 	thisRef.taxRow.SetHidden(true)
 	thisRef.frame = ui.Column(thisRef.display, thisRef.keys, thisRef.taxRow)
-	thisRef.frame.SetBorder(true, "office-calculator")
+	thisRef.frame.SetBorder(true, "")
 
 	thisRef.panel = newPanel(thisRef)
 
@@ -211,7 +222,6 @@ func (thisRef *view) build() ui.Widget {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.ClearTape(ctx); return err })
 	})
 	thisRef.clearTape.SetFocusable(false)
-	thisRef.tips.Set(thisRef.clearTape, "Clear tape: forget the tape and the grand total (Ctrl+K)")
 	tapeHead := ui.Row(ui.NewSpacer(), thisRef.clearTape)
 	tapeHead.SetHeight(ui.Cells(1))
 	thisRef.tapeBox = ui.Column(tapeHead, thisRef.tape)
@@ -222,12 +232,16 @@ func (thisRef *view) build() ui.Widget {
 	thisRef.side.SetWidth(ui.Fill(1))
 	thisRef.side.SetHeight(ui.Fill(1))
 
-	thisRef.app.Bind("app.redraw", "f5") // Ctrl+L is MC, as in Windows Calculator
+	// the window's keys alone (the owner, 2026-11-18): terminal-ui's
+	// Ctrl+C (quit) and Ctrl+L (redraw) are the window's Copy and MC, so
+	// neither has a key; the close on the top line quits
+	thisRef.app.Bind("app.redraw")
+	thisRef.app.Bind("app.quit")
 	// Ctrl+Tab and Ctrl+Shift+Tab are the window's (a terminal that speaks
-	// the kitty keyboard protocol tells them); the arrows and the pages
-	// are the terminal's own
-	thisRef.app.AddCommand(ui.Command{Name: "mode.next", Title: "Next tab", Keys: []string{"ctrl+right", "ctrl+pagedown", "ctrl+tab"}, Run: func() { thisRef.stepMode(+1) }})
-	thisRef.app.AddCommand(ui.Command{Name: "mode.previous", Title: "Tab before", Keys: []string{"ctrl+left", "ctrl+pageup", "ctrl+shift+tab"}, Run: func() { thisRef.stepMode(-1) }})
+	// the kitty keyboard protocol tells them; Alt+Tab and Alt+Shift+Tab
+	// where it does not)
+	thisRef.app.AddCommand(ui.Command{Name: "mode.next", Title: "Next tab", Keys: withLegacy("ctrl+tab"), Hidden: true, Run: func() { thisRef.stepMode(+1) }})
+	thisRef.app.AddCommand(ui.Command{Name: "mode.previous", Title: "Tab before", Keys: withLegacy("ctrl+shift+tab"), Hidden: true, Run: func() { thisRef.stepMode(-1) }})
 	// the tape shows when asked for, in every renderer (Settings.Tape), and
 	// every tab or Simple's alone (Settings.Advanced): toggles on the top
 	// line, as the window's title bar has them, with no key of their own
@@ -238,16 +252,16 @@ func (thisRef *view) build() ui.Widget {
 	thisRef.advanced = thisRef.toggle("advanced", "advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date & units", func(settings *calcapi.Settings) {
 		settings.Advanced = !settings.Advanced
 	})
-	thisRef.grouping = thisRef.toggle("1k sep", "Thousands separators: group the digits by thousands, 1,234,567 (Ctrl+G)", func(settings *calcapi.Settings) { settings.Grouping = !settings.Grouping })
+	thisRef.grouping = thisRef.toggle("1k sep", "Thousands separators: group the digits by thousands, 1,234,567", func(settings *calcapi.Settings) { settings.Grouping = !settings.Grouping })
 	thisRef.grouping.SetOn(true)
 	// Undo and Redo are the daemon's, one history for every renderer;
 	// Ctrl+Z is Undo here, not terminal-ui's suspend (app.suspend has no
 	// key); a field with the focus keeps the keys for its own text
 	thisRef.app.Bind("app.suspend")
-	thisRef.app.AddCommand(ui.Command{Name: "edit.undo", Title: "Undo", Keys: []string{"ctrl+z"}, Run: func() {
+	thisRef.app.AddCommand(ui.Command{Name: "edit.undo", Title: "Undo", Keys: []string{"ctrl+z"}, Hidden: true, Run: func() {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Undo(ctx); return err })
 	}})
-	thisRef.app.AddCommand(ui.Command{Name: "edit.redo", Title: "Redo", Keys: []string{"ctrl+y", "ctrl+shift+z"}, Run: func() {
+	thisRef.app.AddCommand(ui.Command{Name: "edit.redo", Title: "Redo", Keys: append([]string{"ctrl+y"}, withLegacy("ctrl+shift+z")...), Hidden: true, Run: func() {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Redo(ctx); return err })
 	}})
 	// and as buttons after the toggles, as the window's: greyed while there
@@ -261,27 +275,31 @@ func (thisRef *view) build() ui.Widget {
 		button.SetFocusable(false)
 		button.SetDisabled(true)
 	}
-	thisRef.app.AddCommand(ui.Command{Name: "tape.clear", Title: "Clear tape", Keys: []string{"ctrl+k"}, Run: func() {
-		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.ClearTape(ctx); return err })
-	}})
-	thisRef.app.AddCommand(ui.Command{Name: "value.copy", Title: "Copy", Keys: []string{"c"}, Run: thisRef.copy})
-	thisRef.app.AddCommand(ui.Command{Name: "settings.grouping", Title: "1k sep", Keys: []string{"ctrl+g"}, Run: func() {
-		thisRef.setting(func(settings *calcapi.Settings) { settings.Grouping = !settings.Grouping })
-	}})
-	thisRef.app.AddCommand(ui.Command{Name: "settings.tax", Title: "Tax rate", Keys: []string{"ctrl+e"}, Run: thisRef.toTaxRate})
+	// Settings, the theme, as the window's gear; then the window's close,
+	// which ends this program (the daemon and the other renderers go on).
+	// Neither has a key: they stay in Tab order, as the toggles
+	thisRef.settings = widgets.NewButton("Settings", func() { thisRef.openSettings() })
+	thisRef.tips.Set(thisRef.settings, "Settings: the theme")
+	thisRef.close = widgets.NewButton("×", thisRef.app.Quit)
+	thisRef.tips.Set(thisRef.close, "Close")
+	// Ctrl+C copies the value, Ctrl+V types the clipboard's text, as in
+	// the window (a field with the focus keeps them for its own text)
+	thisRef.app.AddCommand(ui.Command{Name: "value.copy", Title: "Copy", Keys: []string{"ctrl+c"}, Hidden: true, Run: thisRef.copy})
+	thisRef.app.AddCommand(ui.Command{Name: "value.paste", Title: "Paste", Keys: []string{"ctrl+v"}, Hidden: true, Run: thisRef.paste})
 
 	// the tabs are the daemon's (fetchModes, once connected): until it
 	// answers there are none, no keypad, and the display says how the
 	// connection stands ("connecting…"), as the GUI and the page do
 	// the top line, the window's title bar: the room at its start, then the
 	// toggles, Undo and Redo; the tabs at the foot, under the keys and the
-	// tape (the owner, 2026-11-15), over the key hints
-	top := ui.Row(ui.NewSpacer(), thisRef.showTape, thisRef.advanced, thisRef.grouping, thisRef.undo, thisRef.redo)
+	// tape (the owner, 2026-11-15); no line of key hints, which the window
+	// has not (its tips say the keys, as these do)
+	top := ui.Row(ui.NewSpacer(), thisRef.showTape, thisRef.advanced, thisRef.grouping, thisRef.undo, thisRef.redo, thisRef.settings, thisRef.close)
 	top.SetGap(1)
 	top.SetHeight(ui.Cells(1))
 	body := ui.Row(thisRef.frame, thisRef.side)
 	body.SetHeight(ui.Fill(1))
-	root := ui.Column(top, body, thisRef.tabs, thisRef.hints)
+	root := ui.Column(top, body, thisRef.tabs)
 	// the keys from the start, not the first toggle on the top line (a
 	// widget not yet in the app takes no focus: once it is)
 	thisRef.app.Do(thisRef.display.Focus)
@@ -344,15 +362,11 @@ func (thisRef *view) showModes(ids []string) {
 	}
 	thisRef.tabKeys = nil
 	for index, mode := range modes {
-		title := mode.Title
-		if at := slices.IndexFunc(thisRef.all, func(m calcapi.Mode) bool { return m.ID == mode.ID }); at < 9 {
-			title = strconv.Itoa(at+1) + " " + title // as its key, Alt+1…
-		}
-		thisRef.tabs.AddTab(title, nil)
+		thisRef.tabs.AddTab(mode.Title, nil)
 		thisRef.tabs.SetTabTip(index, tipOf(mode.Summary, mode.Keys[:min(len(mode.Keys), 1)]))
 		id := mode.ID
 		name := "mode." + id
-		thisRef.app.AddCommand(ui.Command{Name: name, Title: mode.Title, Keys: parsed(mode.Keys), Hidden: true, Run: func() { thisRef.setMode(id) }})
+		thisRef.app.AddCommand(ui.Command{Name: name, Title: mode.Title, Keys: withLegacy(parsed(mode.Keys)...), Hidden: true, Run: func() { thisRef.setMode(id) }})
 		thisRef.tabKeys = append(thisRef.tabKeys, name)
 	}
 	if index := slices.IndexFunc(modes, func(m calcapi.Mode) bool { return m.ID == thisRef.mode.ID }); index >= 0 {
@@ -360,13 +374,6 @@ func (thisRef *view) showModes(ids []string) {
 	}
 	thisRef.choosing = false
 	thisRef.tabs.SetHidden(len(modes) < 2)
-	// the tabs' and Office's tax rate's keys, while they are shown
-	if len(modes) < 2 {
-		thisRef.hints.SetCommands("value.copy", "tape.clear", "settings.grouping", "app.quit", "edit.undo", "edit.redo")
-	} else {
-		// Undo and Redo last: where the line is too short they go first
-		thisRef.hints.SetCommands("mode.next", "value.copy", "tape.clear", "settings.tax", "settings.grouping", "app.quit", "edit.undo", "edit.redo")
-	}
 }
 
 // parsed are the bindings terminal-ui reads, of those given: it reads the
@@ -379,6 +386,44 @@ func parsed(bindings []string) []string {
 		}
 	}
 	return keys
+}
+
+// withLegacy are the keys given and, for each a terminal without the kitty
+// keyboard protocol cannot send, the same key on Alt (legacyKey; the
+// owner, 2026-11-18). Every one is bound whatever the terminal: terminal-ui
+// does not tell whether the protocol is on (goframework R302), so the
+// tips name the window's keys alone.
+func withLegacy(keys ...string) []string {
+	made := slices.Clone(keys)
+	for _, key := range keys {
+		if alt := legacyKey(key); alt != "" && !slices.Contains(made, alt) {
+			made = append(made, alt)
+		}
+	}
+	return made
+}
+
+// legacyKey is a key's stand-in on Alt where an older terminal cannot send
+// it, "" where it can: Ctrl with Enter, Tab, a digit or a punctuation
+// mark, Ctrl+Shift with a letter, Ctrl+H, Ctrl+I, Ctrl+M (they arrive as
+// Backspace, Tab, Enter). Ctrl+Alt with a digit is left out: Alt with it
+// is the same tab's key already.
+func legacyKey(key string) string {
+	lower := strings.ToLower(key)
+	rest, ok := strings.CutPrefix(lower, "ctrl+")
+	if !ok || strings.HasPrefix(rest, "alt+") {
+		return ""
+	}
+	letter, shifted := strings.CutPrefix(rest, "shift+")
+	switch {
+	case rest == "enter" || rest == "tab" || rest == "shift+enter" || rest == "shift+tab":
+	case rest == "h" || rest == "i" || rest == "m":
+	case shifted && len(letter) == 1 && letter[0] >= 'a' && letter[0] <= 'z':
+	case len(rest) == 1 && !(rest[0] >= 'a' && rest[0] <= 'z'):
+	default:
+		return ""
+	}
+	return "alt+" + rest
 }
 
 // bindKeys makes the keyboard's keys of the tab shown's keypad commands of
@@ -394,7 +439,7 @@ func (thisRef *view) bindKeys(keypad calcapi.Keypad) {
 	bound := map[string]bool{}
 	for _, row := range keypad.Rows {
 		for _, key := range row {
-			for _, binding := range parsed(key.Keys) {
+			for _, binding := range withLegacy(parsed(key.Keys)...) {
 				if bound[binding] {
 					continue
 				}
@@ -463,7 +508,6 @@ func (thisRef *view) showMode(id string) {
 		thisRef.grid = thisRef.keypadGrid(keypad)
 		thisRef.keys.Add(newKeypadBox(thisRef.grid, len(keypad.Rows)))
 	}
-	thisRef.frame.SetBorder(true, "office-calculator · "+thisRef.mode.Title)
 	thisRef.placePanel()
 	thisRef.applyDisabled()
 	if thisRef.grid != nil || !thisRef.panel.focusFirst() {
@@ -654,17 +698,22 @@ func (thisRef *view) toggle(title, tip string, turn func(*calcapi.Settings)) *wi
 	return made
 }
 
-// toTaxRate goes to Office's tax rate, while it is shown (advanced).
-func (thisRef *view) toTaxRate() {
-	if !thisRef.taxRow.Hidden() {
-		thisRef.taxRate.Focus()
-	}
-}
-
+// copy puts the value on the clipboard (the system's, where the terminal
+// takes it), as the window's Ctrl+C.
 func (thisRef *view) copy() {
 	value := strings.ReplaceAll(thisRef.state.Display, "−", "-")
 	thisRef.app.Clipboard().Copy(value)
 	widgets.Notify(thisRef.app, "Copied "+value, widgets.Info)
+}
+
+// paste types the clipboard's text, as the window's Ctrl+V: the system's
+// where the terminal tells it, else the text last copied here.
+func (thisRef *view) paste() {
+	thisRef.app.Clipboard().Request(func(text string) {
+		if text != "" {
+			thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Type(ctx, text); return err })
+		}
+	})
 }
 
 // show shows the calculator as the daemon tells it.

@@ -172,6 +172,7 @@ function keyFor(name: string): Key | undefined {
 
 document.addEventListener("keydown", (event) => {
 	if (ended) return; // the session is over: no calculator to press
+	if (settingsDialog.open) return; // Settings has the keys (Escape closes it)
 	const tabKey = tabKeyName(event);
 	if (tabKey) {
 		const tab = modes.find((m) => m.keys?.includes(tabKey));
@@ -248,9 +249,10 @@ function redo(): void {
 // --- the top bar --------------------------------------------------------------
 
 // The top bar is the desktop UI's title bar: show tape, advanced and 1k
-// sep, toggles lit while on (aria-pressed, as the daemon says), then Undo
-// and Redo. None of them has a key of its own but Undo and Redo; a click
-// leaves the keys with the keypad.
+// sep, toggles lit while on (aria-pressed, as the daemon says), then Undo,
+// Redo and Settings (icons where the window has icons). None of them has a
+// key of its own but Undo and Redo; a click leaves the keys with the
+// keypad.
 const toggles: [string, (settings: Settings) => void][] = [
 	["show-tape", (s) => (s.tape = !s.tape)],
 	["advanced", (s) => (s.advanced = !s.advanced)],
@@ -261,6 +263,47 @@ for (const [id, run] of [["undo", undo], ["redo", redo], ...toggles.map(([id, tu
 	button.addEventListener("mousedown", (event) => event.preventDefault()); // the keys stay with the keypad
 	button.addEventListener("click", run);
 }
+
+// --- Settings: the theme ------------------------------------------------------
+
+// The page's theme is its own, as the window's is: Light (the default) or
+// Dark (the owner, 2026-11-18: a page offers those two alone), picked in
+// Settings › Appearance, applied at once and kept in this browser.
+const themeKey = "office-calculator-wui-theme";
+
+function keptTheme(): string {
+	try {
+		return localStorage.getItem(themeKey) === "dark" ? "dark" : "light";
+	} catch {
+		return "light"; // storage refused: light, for this visit
+	}
+}
+
+function applyTheme(id: string): void {
+	if (id === "dark") document.documentElement.dataset.theme = "dark";
+	else delete document.documentElement.dataset.theme;
+}
+applyTheme(keptTheme());
+
+const settingsDialog = $<HTMLDialogElement>("settings-dialog");
+$("settings").addEventListener("mousedown", (event) => event.preventDefault()); // the keys stay with the keypad
+$("settings").addEventListener("click", () => {
+	for (const radio of settingsDialog.querySelectorAll<HTMLInputElement>("input[name=theme]")) radio.checked = radio.value === keptTheme();
+	settingsDialog.showModal();
+	settingsDialog.querySelector<HTMLInputElement>("input[name=theme]:checked")?.focus(); // the pick, not the page's one tab
+});
+settingsDialog.addEventListener("change", (event) => {
+	const radio = event.target;
+	if (!(radio instanceof HTMLInputElement) || radio.name !== "theme") return;
+	applyTheme(radio.value);
+	try {
+		localStorage.setItem(themeKey, radio.value);
+	} catch {
+		toast("Couldn't keep the theme: the browser refused");
+	}
+});
+$("settings-close").addEventListener("click", () => settingsDialog.close());
+settingsDialog.addEventListener("close", () => (document.activeElement as HTMLElement | null)?.blur());
 
 function setPressed(id: string, on: boolean): void {
 	$(id).setAttribute("aria-pressed", String(on));
@@ -345,19 +388,11 @@ function render(next: State): void {
 	$("tax-rate").hidden = !next.settings.advanced; // Office's, while it is shown
 	document.querySelector("main")?.classList.toggle("no-tape", !next.settings.tape);
 	if (document.activeElement !== tax) tax.value = next.settings.taxRate;
-	$("grand-total").textContent = next.grandTotal;
 	renderTape(next.tape ?? [], next.mode);
 }
 
 function renderTape(lines: Entry[], current: string): void {
-	const list = $("tape");
-	if (lines.length === 0) {
-		const empty = document.createElement("li");
-		empty.className = "empty";
-		empty.textContent = "Results show here as you work them out; click one to use it again.";
-		list.replaceChildren(empty);
-		return;
-	}
+	const list = $("tape"); // empty, as the window's, until a sum is worked out
 	const titles = new Map(allModes.map((m) => [m.id, m.title])); // a tab not shown now's too
 	list.replaceChildren(
 		...lines.map((line, index) => {

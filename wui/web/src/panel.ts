@@ -47,6 +47,8 @@ interface SectionView {
 export class PanelView {
 	private sections = new Map<string, SectionView>();
 	private primary: Action | undefined;
+	// the row selected in each table with a row action (-1 for none)
+	private selected = new WeakMap<HTMLElement, number>();
 
 	constructor(
 		private container: HTMLElement,
@@ -257,10 +259,19 @@ export class PanelView {
 			if (column.numeric) cell.className = "numeric";
 			head.append(cell);
 		});
-		if (table.rowAction) head.append(document.createElement("th"));
 		const body = element.createTBody();
+		const action = table.rowAction;
+		const count = (table.rows ?? []).length;
+		let selected = Math.min(this.selected.get(container) ?? -1, count - 1);
+		this.selected.set(container, selected);
 		(table.rows ?? []).forEach((row, index) => {
 			const line = body.insertRow();
+			if (action) {
+				// a row is selected by a click, as in the window's table
+				line.classList.add("selectable");
+				line.setAttribute("aria-selected", String(index === selected));
+				line.addEventListener("click", () => select(index));
+			}
 			(row ?? []).forEach((value, column) => {
 				const cell = line.insertCell();
 				if (columns[column]?.numeric) cell.className = "numeric";
@@ -282,17 +293,6 @@ export class PanelView {
 				button.addEventListener("click", () => this.handlers.act(cellAction.id, cellIndex));
 				cell.append(button);
 			});
-			const action = table.rowAction;
-			if (action) {
-				const cell = line.insertCell();
-				cell.className = "row-action";
-				const button = document.createElement("button");
-				button.type = "button";
-				button.textContent = action.label;
-				button.title = `${action.label}: line ${index + 1}`;
-				button.addEventListener("click", () => this.handlers.act(action.id, index));
-				cell.append(button);
-			}
 		});
 		if (table.footer?.length) {
 			const foot = element.createTFoot().insertRow();
@@ -301,13 +301,51 @@ export class PanelView {
 				cell.textContent = value;
 				if (columns[column]?.numeric) cell.className = "numeric";
 			});
-			if (table.rowAction) foot.insertCell();
 		}
 		// the cell clicked keeps the focus, for the next key
 		const active = document.activeElement;
 		const focused = active instanceof HTMLElement && container.contains(active) ? active.dataset.cell : undefined;
-		container.replaceChildren(element);
-		if (focused !== undefined) element.querySelector<HTMLElement>(`[data-cell="${focused}"]`)?.focus();
+		const tableFocused = active === container.querySelector("table");
+		if (!action) {
+			container.replaceChildren(element);
+			if (focused !== undefined) element.querySelector<HTMLElement>(`[data-cell="${focused}"]`)?.focus();
+			return;
+		}
+		// the row's action, as the window's: a button under the table at the
+		// right for the selected row, greyed while none is, and Delete on the
+		// table; Up and Down move the selection
+		const remove = document.createElement("button");
+		remove.type = "button";
+		remove.className = "row-action";
+		remove.textContent = action.label;
+		remove.title = `${action.label} the selected line (Delete)`;
+		remove.disabled = selected < 0;
+		remove.addEventListener("mousedown", (event) => event.preventDefault());
+		remove.addEventListener("click", () => {
+			if (selected >= 0) this.handlers.act(action.id, selected);
+		});
+		const select = (index: number): void => {
+			selected = index;
+			this.selected.set(container, index);
+			body.querySelectorAll("tr").forEach((line, at) => line.setAttribute("aria-selected", String(at === index)));
+			remove.disabled = index < 0;
+			element.focus();
+		};
+		element.tabIndex = 0;
+		element.setAttribute("aria-label", action.label + ": select a line");
+		element.addEventListener("keydown", (event) => {
+			if (event.key === "Delete" && selected >= 0) this.handlers.act(action.id, selected);
+			else if (event.key === "ArrowDown" && count > 0) select(Math.min(selected + 1, count - 1));
+			else if (event.key === "ArrowUp" && count > 0) select(Math.max(selected - 1, 0));
+			else return;
+			event.preventDefault();
+			event.stopPropagation(); // not the keypad's Delete (CE)
+		});
+		const under = document.createElement("div");
+		under.className = "row-action-bar";
+		under.append(remove);
+		container.replaceChildren(element, under);
+		if (tableFocused) element.focus();
 	}
 }
 

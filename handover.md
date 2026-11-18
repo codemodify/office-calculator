@@ -79,6 +79,61 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   move UserPlaces' folders) and other ports (e.g. 50410/50411), as e2e/
   does.
 
+## 2026-11-18: parity round 2 (the owner's answers to round 1's questions)
+
+The owner's rules: TUIs and pages take the GUI's keys and no other; Light
+(default) and Dark the only themes; nothing the GUI does not show. Table:
+the session's scratchpad parity/office-calculator.md, "Round 2".
+
+- **Keys (TUI):** dropped Ctrl+K (clear tape), Ctrl+G (1k sep), Ctrl+E
+  (tax rate), `c` (copy), F5 (redraw), Ctrl+Left/Right, Ctrl+PgUp/PgDn;
+  terminal-ui's own Ctrl+L (redraw) and Ctrl+C (quit) unbound. **Ctrl+C
+  copies** the value and **Ctrl+V types the clipboard** (OSC 52's answer,
+  else the last copied), as the GUI. The GUI has no quit key (its title
+  bar's close): the TUI's top line ends with **"×"**, which quits (a
+  click, or Shift+Tab from the keys and Space). No line of key hints any
+  more (the GUI has none; tips say the keys). Tabs titled as the GUI's
+  (no "1 " prefix); the frame has no title.
+- **Older terminals (rule 3):** Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Shift+Z
+  and Ctrl+Enter (Office's total, a form's primary button) are also on
+  Alt with the same key (`withLegacy`/`legacyKey` in tui/main.go), bound
+  always: terminal-ui cannot tell whether the kitty protocol is on
+  (**goframework R302**, filed), so the tips name the GUI's keys alone.
+- **Themes:** TUI Settings (top line, after Redo): Appearance, Light
+  (default) or Dark, applied at once, kept in
+  ~/.config/office-calculator/office-calculator-tui-theme.json
+  (tui/settings.go; R301's terminal-ui-widgets/owntheme would replace it;
+  R301's row still lists "the terminal's colours", which rule 4 drops).
+  Page: a gear opens a dialog, Light (default) or Dark, kept in
+  localStorage `office-calculator-wui-theme`; prefers-color-scheme is no
+  longer followed.
+- **Page:** show tape, advanced, Undo, Redo and Settings are SVG icons
+  (the framework's IconTape, IconMoreFunctions, IconUndo, IconRedo,
+  IconSettings shapes; names in aria-label, the GUI's tips); 1k sep stays
+  words. The empty tape's sentence, the "Grand total" footer and Clear
+  tape's tip are gone.
+- **Tables with a row action (Currency's, TAX's):** as the GUI's, one
+  Remove under the table for the selected row, greyed while none, and
+  Delete (TUI: Enter on a row and the "Enter or Delete" hint gone; page:
+  rows selected by a click or Up/Down, no Remove on every row).
+- **Office tax %** is a Tab stop in the TUI now (Ctrl+E gone): after the
+  keys, before a side panel's fields (terminal-ui's focus is tree order;
+  the GUI has it after the panel).
+- **Tests:** tui TestTheWindowsKeysAlone, TestLegacyKeys,
+  TestSettingsLightOrDark, TestRowActionUnderTheTable (and the old ones
+  moved to the GUI's keys); wui/internal/frontend TestNothingTheWindowHasNot,
+  TestLightOrDark; e2e TestSmoke (no hints, Ctrl+G does nothing, Ctrl+C
+  copies, Settings › Dark kept in the file, × quits); vm.py (the page's
+  icons and order, light under a dark system scheme, Settings › Dark kept
+  over a reload, then Light; TUI Ctrl+C copies, Shift+Tab + Space quits).
+- **Checks:** go test -race ./...; vet on linux, windows, darwin, freebsd;
+  pretry PASS (2026-11-18; TUI and page shots looked at).
+- **The GUI is unchanged** (no file under gui/ touched).
+- **For the owner:** the TUI's quit is the "×" on its top line (no key,
+  as the GUI); the TUI's toggles, Settings and × take the focus with Tab
+  (the GUI's title bar buttons do not), so a keyboard reaches them; the
+  TUI keeps words where the GUI has icons.
+
 ## 2026-11-17: the TUI and the WUI in step with the signed-off GUI
 
 The owner signed off the GUI (rounds 1-2, Undo/Redo before Settings,

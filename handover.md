@@ -79,6 +79,71 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   move UserPlaces' folders) and other ports (e.g. 50410/50411), as e2e/
   does.
 
+## 2026-11-17: the TUI and the WUI in step with the signed-off GUI
+
+The owner signed off the GUI (rounds 1-2, Undo/Redo before Settings,
+"1k sep", Office XP). The terminal and the page now have the same
+controls, in the same order and places, each in its own medium. The
+three-way table: the session's scratchpad parity/office-calculator.md
+(summarised here).
+
+- **The top line / top bar is the GUI's title bar:** the room at its
+  start, then "show tape", "advanced", "1k sep" (toggles lit while on:
+  terminal-ui Button.SetOn in the TUI, `aria-pressed` buttons in the page),
+  then Undo and Redo (greyed while State.CanUndo/CanRedo say nothing to
+  do). Words and tips are the GUI's (its show tape and advanced are icons
+  whose words are their names). The TUI's toggles stay in Tab order (no
+  key of their own; 2026-11-13); its Undo/Redo are not (they have keys).
+  The old "Show tape"/"Advanced" boxes on the TUI's bottom line and the
+  page's settings row are gone, and "1,000 separators" is "1k sep".
+- **The tabs are at the foot** in both, under the keys and the tape
+  (the page's nav after the tape card; the TUI's bar over the key hints).
+- **Office's tax rate** is "Office tax %" under the keys while advanced
+  in both. In the TUI it is a field (Enter sets it, Escape goes back; not
+  a Tab stop, so Tab still goes from the keys to a tab's form); Ctrl+E
+  goes to it (was a dialog).
+- **The TUI's tape** has the GUI's "Clear tape" button at its head.
+- **Ctrl+Tab / Ctrl+Shift+Tab** (the GUI's) step the TUI's tabs too,
+  where the terminal reports them (kitty keyboard protocol); the TUI's
+  Ctrl+Left/Right and Ctrl+PgUp/PgDn stay.
+- **Kept, for the owner (not decided here):** Settings › Appearance has
+  no TUI/WUI counterpart (the terminal's colours; the page follows
+  prefers-color-scheme); the TUI's own keys Ctrl+K (clear tape), Ctrl+G
+  (1k sep), Ctrl+E (tax rate), `c` (copy: Ctrl+C quits a TUI), F5
+  (redraw) have no GUI twin; the page's tape keeps its empty text and
+  "Grand total" footer, which the GUI's has not; the TUI and page use
+  words where the GUI has icons.
+- **Tests:** tui TestTheWindowsControls (order, toggles, Undo greyed and
+  clicked, tabs under the keys and the tax rate, Ctrl+E, Ctrl+Tab, Clear
+  tape); wui/internal/frontend TestTheWindowsControls; e2e TestSmoke's
+  terminal steps (the top line's order, advanced's tabs at the foot and
+  the tax field, Ctrl+E, Undo/Redo buttons, 1k sep clicked, Clear tape);
+  e2e/smoke/vm.py's page steps (the top bar's order and place, the tabs
+  under the keys and the tax rate, the page's 1k sep, Undo and Redo,
+  advanced with the rate typed in the page and seen in the terminal).
+- **The TUI's keypad closes its rows up where the room is short**
+  (`keypadBox`: the line over and under the keypad goes first, then the
+  lines between its rows; was: rows together only for keypads over 6
+  rows). Found by the gate: in desk's 80x24 terminal,
+  advanced, the top line, the tax rate, the tabs and the hints cut
+  Simple's last row. TestEveryKeyOnASmallTerminal (80x24 and 110x34,
+  every tab: failed before), and vm.py waits for that row.
+- **The TUI focuses the keys from the start** (`app.Do(display.Focus)`:
+  the first toggle on the top line took it before the daemon answered).
+- **The gate's first GUI step (pre-existing, not this round's change):**
+  with the GUI untouched (checked with this round's changes stashed) the
+  gate failed twice, "gui's window grew from 337x517 to 347x524": the
+  sway frame turn (R266) now comes after pretry's settle. vm.py focuses
+  the window and takes the size it settles at then (noted in the report),
+  as it already did after the first tape toggle. Worth a look by whoever
+  owns gui/ or R266.
+- **Checks:** go test -race ./...; vet on linux, windows, darwin,
+  freebsd; the pre-try gate PASSES (2026-11-17, 26 VM steps; the TUI's
+  and the page's shots looked at).
+- **Framework:** R298 filed (terminal-ui-widgets Button has no
+  `Disabled()`/`Title()` readers; the test compares painted cells).
+- **The GUI is unchanged** (no file under gui/ touched).
+
 ## 2026-11-15: the smoke tests, the pre-try gate (the owner's decision)
 
 **After every change run `go test ./e2e/`** (about 10 s: the smoke's host

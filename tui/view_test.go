@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"os"
 	"path/filepath"
@@ -66,14 +67,14 @@ func screenshot(t *testing.T, driver *uitest.Driver, name string) {
 }
 
 // showTape asks for the tape, hidden until then, with a click on the
-// "Show tape" box.
+// "show tape" toggle.
 func showTape(t *testing.T, driver *uitest.Driver, thisRef *view) {
 	t.Helper()
 	if !thisRef.tapeBox.Hidden() || strings.Contains(driver.Screen(), "─ Tape ─") {
 		t.Fatalf("the tape is shown before it was asked for:\n%s", driver.Screen())
 	}
 	click(driver, thisRef.showTape)
-	driver.Wait(func() bool { return thisRef.state.Settings.Tape && !thisRef.tapeBox.Hidden() && thisRef.showTape.Checked() })
+	driver.Wait(func() bool { return thisRef.state.Settings.Tape && !thisRef.tapeBox.Hidden() && thisRef.showTape.On() })
 }
 
 // click clicks a widget where it is on the screen.
@@ -361,9 +362,11 @@ func TestTabTips(t *testing.T) {
 	if thisRef.tabs.Page(1) != nil || thisRef.tabs.Content().Height != 1 {
 		t.Errorf("the tabs are not a bar a row high: a page %v, %d rows", thisRef.tabs.Page(1), thisRef.tabs.Content().Height)
 	}
-	rest(driver, cellOf(t, driver, "2 Office"))
-	if row := driver.Lines()[2]; !strings.Contains(row, office.Summary[:20]) {
-		t.Fatalf("Office's tip is not under its tab:\n%s", driver.Screen())
+	at := cellOf(t, driver, "2 Office")
+	rest(driver, at)
+	// the tabs are at the foot (as the window's): the tip shows over them
+	if row := lineOf(driver.Screen(), office.Summary[:20]); row < 0 || row >= at.Y || row < at.Y-4 {
+		t.Fatalf("Office's tip is not over its tab (line %d):\n%s", at.Y, driver.Screen())
 	}
 	science := thisRef.modes[4]
 	rest(driver, cellOf(t, driver, "5 Science"))
@@ -532,7 +535,7 @@ func TestConnectionStatus(t *testing.T) {
 }
 
 // The terminal starts basic: Simple's keypad, no tab bar, Alt+2 doing
-// nothing; the Advanced box on the bottom line shows every tab, and again
+// nothing; the "advanced" toggle on the top line shows every tab, and again
 // goes back to Simple, the bar hidden. Ctrl+A and Ctrl+T are no longer the
 // boxes' keys (the owner, 2026-11-13): they do nothing, and no hint names
 // them; Tab reaches a box, Space turns it, and the keys are typed again.
@@ -542,9 +545,9 @@ func TestAdvancedToggle(t *testing.T) {
 	if len(thisRef.modes) != 1 || thisRef.tabs.Len() != 1 || !thisRef.tabs.Hidden() || strings.Contains(screen, "2 Office") {
 		t.Fatalf("the tab bar while basic (%d tabs):\n%s", thisRef.tabs.Len(), screen)
 	}
-	if !strings.Contains(screen, "[ ] Show tape") || !strings.Contains(screen, "[ ] Advanced") || strings.Contains(screen, "^A") || strings.Contains(screen, "^T") ||
-		strings.Contains(screen, "Next tab") || strings.Contains(screen, "Tax rate") {
-		t.Fatalf("the bottom line while basic:\n%s", screen)
+	if !strings.Contains(firstLine(screen), "show tape") || !strings.Contains(firstLine(screen), "advanced") || thisRef.showTape.On() || thisRef.advanced.On() ||
+		strings.Contains(screen, "^A") || strings.Contains(screen, "^T") || strings.Contains(screen, "Next tab") || strings.Contains(screen, "Tax rate") {
+		t.Fatalf("the top and bottom lines while basic:\n%s", screen)
 	}
 	if _, ok := thisRef.buttons[calcapi.KeyEquals]; !ok {
 		t.Fatalf("Simple's keypad is not shown:\n%s", screen)
@@ -566,10 +569,10 @@ func TestAdvancedToggle(t *testing.T) {
 
 	click(driver, thisRef.advanced)
 	driver.Wait(func() bool {
-		return thisRef.state.Settings.Advanced && thisRef.tabs.Len() == 9 && !thisRef.tabs.Hidden() && thisRef.advanced.Checked()
+		return thisRef.state.Settings.Advanced && thisRef.tabs.Len() == 9 && !thisRef.tabs.Hidden() && thisRef.advanced.On()
 	})
 	driver.Wait(func() bool {
-		return strings.Contains(driver.Screen(), "2 Office") && strings.Contains(driver.Screen(), "Next tab") && strings.Contains(driver.Screen(), "[x] Advanced")
+		return strings.Contains(driver.Screen(), "2 Office") && strings.Contains(driver.Screen(), "Next tab") && thisRef.advanced.On()
 	})
 	if thisRef.tabs.Selected() != 0 {
 		t.Fatalf("the bar shows tab %d", thisRef.tabs.Selected())
@@ -581,7 +584,7 @@ func TestAdvancedToggle(t *testing.T) {
 	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeProgrammer && thisRef.tabs.Selected() == 6 })
 	screenshot(t, driver, "tui-advanced.txt")
 
-	// with the keyboard: Tab to the box, Space
+	// with the keyboard: Tab to the toggle, Space
 	thisRef.advanced.Focus()
 	driver.Press("space")
 	driver.Wait(func() bool {
@@ -590,8 +593,8 @@ func TestAdvancedToggle(t *testing.T) {
 	driver.Wait(func() bool { return !strings.Contains(driver.Screen(), "2 Office") && thisRef.display.Focused() })
 }
 
-// TestTabReachesTheBoxes: the boxes have no key, so Tab reaches them from
-// the keys, and Space turns one.
+// TestTabReachesTheBoxes: the toggles have no key, so Tab reaches them
+// from the keys, and Space turns one.
 func TestTabReachesTheBoxes(t *testing.T) {
 	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
 	for range 6 {
@@ -601,10 +604,12 @@ func TestTabReachesTheBoxes(t *testing.T) {
 		driver.Press("tab")
 	}
 	if !thisRef.showTape.Focused() {
-		t.Fatal("Tab does not reach the Show tape box")
+		t.Fatal("Tab does not reach the show tape toggle")
 	}
 	driver.Press("space")
-	driver.Wait(func() bool { return thisRef.state.Settings.Tape && !thisRef.tapeBox.Hidden() && thisRef.display.Focused() })
+	driver.Wait(func() bool {
+		return thisRef.state.Settings.Tape && !thisRef.tapeBox.Hidden() && thisRef.display.Focused()
+	})
 }
 
 // Undo and Redo: Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo, the
@@ -648,4 +653,151 @@ func TestUndoAndRedo(t *testing.T) {
 func lastLine(screen string) string {
 	lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
 	return lines[len(lines)-1]
+}
+
+func firstLine(screen string) string {
+	line, _, _ := strings.Cut(screen, "\n")
+	return line
+}
+
+// lineOf is the screen's line where text is first, -1 for none.
+func lineOf(screen, text string) int {
+	for index, line := range strings.Split(screen, "\n") {
+		if strings.Contains(line, text) {
+			return index
+		}
+	}
+	return -1
+}
+
+// TestTheWindowsControls: the terminal has what the desktop UI's title
+// bar has, in its order, on its top line: show tape, advanced, 1k sep
+// (toggles lit as the daemon says), Undo and Redo (greyed while there is
+// nothing to take back or make again); the tabs at the foot, under the
+// keys; Office's tax rate a field under the keys while advanced; the
+// tape's Clear tape button (the GUI signed off, 2026-11-16).
+func TestTheWindowsControls(t *testing.T) {
+	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
+	top := firstLine(driver.Screen())
+	order := []string{"show tape", "advanced", "1k sep", "Undo", "Redo"}
+	at := -1
+	for _, word := range order {
+		next := strings.Index(top, word)
+		if next <= at {
+			t.Fatalf("the top line is not %q in that order:\n%s", order, driver.Screen())
+		}
+		at = next
+	}
+	if strings.Index(top, "show tape") < 20 {
+		t.Fatalf("the top line's start is not free, as the window's:\n%s", top)
+	}
+	if !thisRef.grouping.On() || thisRef.showTape.On() || thisRef.advanced.On() {
+		t.Fatalf("at the start: 1k sep %v, show tape %v, advanced %v", thisRef.grouping.On(), thisRef.showTape.On(), thisRef.advanced.On())
+	}
+	// Undo greyed, and a click on it does nothing, while there is nothing
+	// to take back
+	undoAt := ui.NodeOf(thisRef.undo).Bounds()
+	greyed := driver.Cell(undoAt.X+1, undoAt.Y)
+	click(driver, thisRef.undo)
+	driver.Settle()
+	if thisRef.state.CanUndo || thisRef.state.Display != "0" {
+		t.Fatalf("Undo did something with nothing to take back: %+v", thisRef.state)
+	}
+	if !thisRef.taxRow.Hidden() || strings.Contains(driver.Screen(), "Office tax %") {
+		t.Fatalf("Office's tax rate while basic:\n%s", driver.Screen())
+	}
+
+	// 1k sep turns the separators, in the daemon
+	driver.Type("1234567")
+	driver.Wait(func() bool { return thisRef.state.Display == "1,234,567" })
+	click(driver, thisRef.grouping)
+	driver.Wait(func() bool {
+		return thisRef.state.Display == "1234567" && !thisRef.grouping.On() && thisRef.display.Focused()
+	})
+	click(driver, thisRef.grouping)
+	driver.Wait(func() bool { return thisRef.state.Display == "1,234,567" && thisRef.grouping.On() })
+
+	// Undo and Redo, clicked; Undo no longer greyed
+	driver.Wait(func() bool { return thisRef.state.CanUndo })
+	driver.Settle()
+	if lit := driver.Cell(undoAt.X+1, undoAt.Y); lit == greyed {
+		t.Fatalf("Undo looks the same with something to take back: %+v", lit)
+	}
+	before := thisRef.state
+	click(driver, thisRef.undo)
+	driver.Wait(func() bool { return thisRef.state.CanRedo })
+	click(driver, thisRef.redo)
+	driver.Wait(func() bool {
+		return !thisRef.state.CanRedo && thisRef.state.Display == before.Display && thisRef.state.Settings == before.Settings
+	})
+
+	// advanced: the tabs under the keys, the tax rate under the keys
+	click(driver, thisRef.advanced)
+	driver.Wait(func() bool {
+		return thisRef.state.Settings.Advanced && !thisRef.tabs.Hidden() && !thisRef.taxRow.Hidden()
+	})
+	driver.Wait(func() bool {
+		return strings.Contains(driver.Screen(), "2 Office") && strings.Contains(driver.Screen(), "Office tax %")
+	})
+	screen := driver.Screen()
+	equals := ui.NodeOf(thisRef.buttons[calcapi.KeyEquals]).Bounds()
+	if tabs := lineOf(screen, "2 Office"); tabs <= equals.Y || tabs <= lineOf(screen, "Office tax %") {
+		t.Fatalf("the tabs (line %d) are not under the keys (= on line %d) and the tax rate:\n%s", tabs, equals.Y, screen)
+	}
+	screenshot(t, driver, "tui-controls.txt")
+	driver.Press("ctrl+e")
+	driver.Wait(func() bool { return thisRef.taxRate.Focused() })
+	driver.Press("ctrl+a") // nothing bound: the field's
+	thisRef.taxRate.SetText("")
+	driver.Type("7.5")
+	driver.Press("enter")
+	driver.Wait(func() bool { return thisRef.state.Settings.TaxRate == "7.5" && thisRef.display.Focused() })
+
+	// Ctrl+Tab is the next tab, as in the window (where the terminal tells it)
+	driver.Press("ctrl+tab")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeOffice })
+	driver.Press("ctrl+shift+tab")
+	driver.Wait(func() bool { return thisRef.mode.ID == calcapi.ModeSimple })
+
+	// the tape's Clear tape
+	showTape(t, driver, thisRef)
+	driver.Press("enter")
+	driver.Wait(func() bool { return len(thisRef.state.Tape) > 0 && strings.Contains(driver.Screen(), "Clear tape") })
+	click(driver, thisRef.clearTape)
+	driver.Wait(func() bool { return len(thisRef.state.Tape) == 0 })
+
+	// advanced off: the tax rate goes with the tabs
+	click(driver, thisRef.advanced)
+	driver.Wait(func() bool {
+		return !thisRef.state.Settings.Advanced && thisRef.taxRow.Hidden() && thisRef.tabs.Hidden()
+	})
+}
+
+// TestEveryKeyOnASmallTerminal: in an 80x24 terminal, advanced (the top
+// line, Office's tax rate, the tabs and the hints round the keypad), every
+// tab's every key is on the screen, inside the calculator's frame (the
+// pre-try gate's terminal cut Simple's last row, 2026-11-17).
+func TestEveryKeyOnASmallTerminal(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {110, 34}} {
+		driver, thisRef := start(t, calcapi.ModeSimple, nil, uitest.Size(size[0], size[1]))
+		for _, mode := range thisRef.modes {
+			if len(mode.Keypad.Rows) == 0 {
+				continue
+			}
+			if _, err := thisRef.calculator.SetMode(context.Background(), mode.ID); err != nil {
+				t.Fatal(err)
+			}
+			driver.Wait(func() bool { return thisRef.mode.ID == mode.ID })
+			driver.Settle()
+			driver.Settle()
+			screenshot(t, driver, fmt.Sprintf("tui-%dx%d-%s.txt", size[0], size[1], mode.ID))
+			frame := ui.NodeOf(thisRef.frame).Bounds()
+			for id, button := range thisRef.buttons {
+				at := ui.NodeOf(button).Bounds()
+				if at.Height < 1 || at.Y < frame.Y || at.Y+at.Height > frame.Y+frame.Height-1 || at.Y+at.Height > size[1] {
+					t.Fatalf("%dx%d, %s: the key %s at %+v is not on the screen inside the frame %+v:\n%s", size[0], size[1], mode.ID, id, at, frame, driver.Screen())
+				}
+			}
+		}
+	}
 }

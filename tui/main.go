@@ -5,12 +5,17 @@
 //	office-calculator-tui                                 the daemon on this machine
 //	office-calculator-tui --daemon ws://host:50110/clients
 //
-// The tabs are the daemon's (calcapi.Mode): Alt+1 to Alt+9 show one,
-// Ctrl+Left and Ctrl+Right (or Ctrl+Page Up and Ctrl+Page Down) the one
-// before and after, a click on its title too. It starts basic, Simple
-// alone and no tab bar; the "Advanced" box on the bottom line shows every
-// tab or Simple's alone again, and "Show tape" the tape, in every renderer
-// (a click, or Tab to the box and Space; neither has a key of its own).
+// The top line is the desktop UI's title bar: at its end "show tape",
+// "advanced" and "1k sep", toggles lit while on, then Undo and Redo (the
+// owner's order for the window, 2026-11-16). The tabs are the daemon's
+// (calcapi.Mode), in a bar at the foot as the window has them: Alt+1 to
+// Alt+9 show one, Ctrl+Tab and Ctrl+Shift+Tab (where the terminal tells
+// them), Ctrl+Left and Ctrl+Right (or Ctrl+Page Up and Ctrl+Page Down) the
+// one before and after, a click on its title too. It starts basic, Simple
+// alone and no tab bar; "advanced" shows every tab or Simple's alone
+// again, and "show tape" the tape, in every renderer (a click, or Tab to
+// the toggle and Space; neither has a key of its own). While advanced,
+// Office's tax rate is a field under the keys (Ctrl+E goes to it).
 // The keys are the tab's
 // keypad's (calcapi.Keypad): the digits and operators as typed, Enter for
 // =, Backspace, Escape for AC, Delete for CE, Ctrl+R, Ctrl+P, Ctrl+Q,
@@ -126,10 +131,16 @@ type view struct {
 	tabKeys  []string // the app's commands of the tabs' keys (Alt+1…), by name
 	keyKeys  []string // the display's and the tape's commands of the tab shown's keys, by name
 
-	tips     *widgets.Tooltips
-	hints    *widgets.KeyHints
-	showTape *widgets.Checkbox // Settings.Tape
-	advanced *widgets.Checkbox // Settings.Advanced
+	tips  *widgets.Tooltips
+	hints *widgets.KeyHints
+	// the top line, the window's title bar: the toggles, Undo and Redo
+	showTape *widgets.Button // Settings.Tape
+	advanced *widgets.Button // Settings.Advanced
+	grouping *widgets.Button // Settings.Grouping, "1k sep"
+	undo     *widgets.Button
+	redo     *widgets.Button
+	taxRow   *ui.Flex       // Office's tax rate, under the keys while advanced
+	taxRate  *widgets.Input // its field
 	tabs     *widgets.Tabs
 	choosing bool // the tabs are being set to the daemon's, not chosen
 	display  *display
@@ -141,6 +152,8 @@ type view struct {
 	panel    *panel
 	tape     *widgets.List
 	tapeBox  *ui.Flex
+	// the tape's head: Clear tape
+	clearTape *widgets.Button
 }
 
 func (thisRef *view) build() ui.Widget {
@@ -163,7 +176,24 @@ func (thisRef *view) build() ui.Widget {
 
 	thisRef.keys = ui.Column()
 	thisRef.keys.SetHeight(ui.Fill(1))
-	thisRef.frame = ui.Column(thisRef.display, thisRef.keys)
+	// Office's tax rate, under the keys while advanced, as the window's
+	// "Office tax %": Enter sets it, Escape goes back to the keys
+	thisRef.taxRate = widgets.NewInput("20")
+	thisRef.taxRate.SetWidth(ui.Cells(8))
+	thisRef.taxRate.SetTabStop(false) // Tab goes from the keys to the tab's form; Ctrl+E or a click comes here
+	thisRef.taxRate.OnSubmit(func(text string) {
+		thisRef.setting(func(settings *calcapi.Settings) { settings.TaxRate = strings.TrimSuffix(strings.TrimSpace(text), "%") })
+		thisRef.display.Focus()
+	})
+	thisRef.taxRate.AddCommand(ui.Command{Name: "tax.leave", Title: "Keypad", Keys: []string{"escape"}, Hidden: true, Run: func() {
+		thisRef.taxRate.SetText(thisRef.state.Settings.TaxRate)
+		thisRef.display.Focus()
+	}})
+	thisRef.taxRow = ui.Row(widgets.NewLabel("Office tax %"), thisRef.taxRate)
+	thisRef.taxRow.SetGap(1)
+	thisRef.taxRow.SetPadding(ui.Symmetric(0, 1))
+	thisRef.taxRow.SetHidden(true)
+	thisRef.frame = ui.Column(thisRef.display, thisRef.keys, thisRef.taxRow)
 	thisRef.frame.SetBorder(true, "office-calculator")
 
 	thisRef.panel = newPanel(thisRef)
@@ -176,7 +206,15 @@ func (thisRef *view) build() ui.Widget {
 		thisRef.display.Focus()
 	})
 	thisRef.tape.SetHeight(ui.Fill(1))
-	thisRef.tapeBox = ui.Column(thisRef.tape)
+	// the tape's head, as the window's: a button that clears it
+	thisRef.clearTape = widgets.NewButton("Clear tape", func() {
+		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.ClearTape(ctx); return err })
+	})
+	thisRef.clearTape.SetFocusable(false)
+	thisRef.tips.Set(thisRef.clearTape, "Clear tape: forget the tape and the grand total (Ctrl+K)")
+	tapeHead := ui.Row(ui.NewSpacer(), thisRef.clearTape)
+	tapeHead.SetHeight(ui.Cells(1))
+	thisRef.tapeBox = ui.Column(tapeHead, thisRef.tape)
 	thisRef.tapeBox.SetBorder(true, "Tape")
 	thisRef.tapeBox.SetHeight(ui.Fill(1))
 	thisRef.tapeBox.SetHidden(true) // until asked for
@@ -185,20 +223,23 @@ func (thisRef *view) build() ui.Widget {
 	thisRef.side.SetHeight(ui.Fill(1))
 
 	thisRef.app.Bind("app.redraw", "f5") // Ctrl+L is MC, as in Windows Calculator
-	thisRef.app.AddCommand(ui.Command{Name: "mode.next", Title: "Next tab", Keys: []string{"ctrl+right", "ctrl+pagedown"}, Run: func() { thisRef.stepMode(+1) }})
-	thisRef.app.AddCommand(ui.Command{Name: "mode.previous", Title: "Tab before", Keys: []string{"ctrl+left", "ctrl+pageup"}, Run: func() { thisRef.stepMode(-1) }})
+	// Ctrl+Tab and Ctrl+Shift+Tab are the window's (a terminal that speaks
+	// the kitty keyboard protocol tells them); the arrows and the pages
+	// are the terminal's own
+	thisRef.app.AddCommand(ui.Command{Name: "mode.next", Title: "Next tab", Keys: []string{"ctrl+right", "ctrl+pagedown", "ctrl+tab"}, Run: func() { thisRef.stepMode(+1) }})
+	thisRef.app.AddCommand(ui.Command{Name: "mode.previous", Title: "Tab before", Keys: []string{"ctrl+left", "ctrl+pageup", "ctrl+shift+tab"}, Run: func() { thisRef.stepMode(-1) }})
 	// the tape shows when asked for, in every renderer (Settings.Tape), and
-	// every tab or Simple's alone (Settings.Advanced): boxes on the bottom
-	// line, as the window's, with no key of their own (the owner,
-	// 2026-11-13); the focus goes back to the keys once one is turned
-	thisRef.showTape = widgets.NewCheckbox("Show tape", false, func(on bool) {
-		thisRef.setting(func(settings *calcapi.Settings) { settings.Tape = on })
-		thisRef.display.Focus()
+	// every tab or Simple's alone (Settings.Advanced): toggles on the top
+	// line, as the window's title bar has them, with no key of their own
+	// (the owner, 2026-11-13); the focus goes back to the keys once one is
+	// turned. Their words and tips are the window's (its show tape and
+	// advanced are icons, their words the names)
+	thisRef.showTape = thisRef.toggle("show tape", "show tape: every sum worked out, beside the keys", func(settings *calcapi.Settings) { settings.Tape = !settings.Tape })
+	thisRef.advanced = thisRef.toggle("advanced", "advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date & units", func(settings *calcapi.Settings) {
+		settings.Advanced = !settings.Advanced
 	})
-	thisRef.advanced = widgets.NewCheckbox("Advanced", false, func(on bool) {
-		thisRef.setting(func(settings *calcapi.Settings) { settings.Advanced = on })
-		thisRef.display.Focus()
-	})
+	thisRef.grouping = thisRef.toggle("1k sep", "Thousands separators: group the digits by thousands, 1,234,567 (Ctrl+G)", func(settings *calcapi.Settings) { settings.Grouping = !settings.Grouping })
+	thisRef.grouping.SetOn(true)
 	// Undo and Redo are the daemon's, one history for every renderer;
 	// Ctrl+Z is Undo here, not terminal-ui's suspend (app.suspend has no
 	// key); a field with the focus keeps the keys for its own text
@@ -209,24 +250,41 @@ func (thisRef *view) build() ui.Widget {
 	thisRef.app.AddCommand(ui.Command{Name: "edit.redo", Title: "Redo", Keys: []string{"ctrl+y", "ctrl+shift+z"}, Run: func() {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.Redo(ctx); return err })
 	}})
+	// and as buttons after the toggles, as the window's: greyed while there
+	// is nothing to take back or make again (State.CanUndo, CanRedo); they
+	// have keys, so they leave the focus where it is
+	thisRef.undo = widgets.NewButton("Undo", func() { thisRef.app.RunCommand("edit.undo") })
+	thisRef.redo = widgets.NewButton("Redo", func() { thisRef.app.RunCommand("edit.redo") })
+	thisRef.tips.Set(thisRef.undo, "Undo: take back the last change (Ctrl+Z)")
+	thisRef.tips.Set(thisRef.redo, "Redo: make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)")
+	for _, button := range []*widgets.Button{thisRef.undo, thisRef.redo} {
+		button.SetFocusable(false)
+		button.SetDisabled(true)
+	}
 	thisRef.app.AddCommand(ui.Command{Name: "tape.clear", Title: "Clear tape", Keys: []string{"ctrl+k"}, Run: func() {
 		thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.ClearTape(ctx); return err })
 	}})
 	thisRef.app.AddCommand(ui.Command{Name: "value.copy", Title: "Copy", Keys: []string{"c"}, Run: thisRef.copy})
-	thisRef.app.AddCommand(ui.Command{Name: "settings.grouping", Title: "1,000", Keys: []string{"ctrl+g"}, Run: func() {
+	thisRef.app.AddCommand(ui.Command{Name: "settings.grouping", Title: "1k sep", Keys: []string{"ctrl+g"}, Run: func() {
 		thisRef.setting(func(settings *calcapi.Settings) { settings.Grouping = !settings.Grouping })
 	}})
-	thisRef.app.AddCommand(ui.Command{Name: "settings.tax", Title: "Tax rate", Keys: []string{"ctrl+e"}, Run: thisRef.askTaxRate})
+	thisRef.app.AddCommand(ui.Command{Name: "settings.tax", Title: "Tax rate", Keys: []string{"ctrl+e"}, Run: thisRef.toTaxRate})
 
 	// the tabs are the daemon's (fetchModes, once connected): until it
 	// answers there are none, no keypad, and the display says how the
 	// connection stands ("connecting…"), as the GUI and the page do
+	// the top line, the window's title bar: the room at its start, then the
+	// toggles, Undo and Redo; the tabs at the foot, under the keys and the
+	// tape (the owner, 2026-11-15), over the key hints
+	top := ui.Row(ui.NewSpacer(), thisRef.showTape, thisRef.advanced, thisRef.grouping, thisRef.undo, thisRef.redo)
+	top.SetGap(1)
+	top.SetHeight(ui.Cells(1))
 	body := ui.Row(thisRef.frame, thisRef.side)
 	body.SetHeight(ui.Fill(1))
-	bottom := ui.Row(thisRef.showTape, thisRef.advanced, thisRef.hints)
-	bottom.SetGap(2)
-	root := ui.Column(thisRef.tabs, body, bottom)
-	thisRef.display.Focus()
+	root := ui.Column(top, body, thisRef.tabs, thisRef.hints)
+	// the keys from the start, not the first toggle on the top line (a
+	// widget not yet in the app takes no focus: once it is)
+	thisRef.app.Do(thisRef.display.Focus)
 	return root
 }
 
@@ -403,7 +461,7 @@ func (thisRef *view) showMode(id string) {
 	thisRef.grid = nil
 	if len(keypad.Rows) > 0 && keypad.Columns > 0 {
 		thisRef.grid = thisRef.keypadGrid(keypad)
-		thisRef.keys.Add(thisRef.grid)
+		thisRef.keys.Add(newKeypadBox(thisRef.grid, len(keypad.Rows)))
 	}
 	thisRef.frame.SetBorder(true, "office-calculator · "+thisRef.mode.Title)
 	thisRef.placePanel()
@@ -438,14 +496,55 @@ func (thisRef *view) keypadGrid(keypad calcapi.Keypad) *ui.Grid {
 		rows[index] = ui.Auto()
 	}
 	grid := ui.NewGrid(columns, rows, keys...)
-	gap := 1
-	if len(keypad.Rows) > 6 {
-		gap = 0 // a tall keypad: its rows together, so the screen holds it
-	}
-	grid.SetGap(ui.Size{Width: 1, Height: gap})
+	grid.SetGap(ui.Size{Width: 1, Height: 1}) // keypadBox closes the rows up where they do not fit
 	grid.SetPadding(ui.Symmetric(1, 1))
 	return grid
 }
+
+// keypadBox holds the keypad in the room under the display: a line
+// between its rows where the room has them, its rows together where it
+// has not (a tall keypad, or a short terminal: an 80x24 one with the
+// top line, Office's tax rate, the tabs and the hints), so every key is
+// on the screen.
+type keypadBox struct {
+	ui.Node
+	grid *ui.Grid
+	rows int
+	gap  int // the room given: 2, 1 or 0 (Arrange)
+}
+
+func newKeypadBox(grid *ui.Grid, rows int) *keypadBox {
+	made := &keypadBox{grid: grid, rows: rows, gap: 2}
+	made.SetWidth(ui.Fill(1))
+	made.SetHeight(ui.Fill(1))
+	made.Add(grid)
+	return made
+}
+
+func (thisRef *keypadBox) Measure(constraints ui.Constraints) ui.Size {
+	return constraints.Constrain(ui.Size{Height: thisRef.rows + 2})
+}
+
+func (thisRef *keypadBox) Arrange(content ui.Rect) {
+	// the lines between the rows go last: first the line over and under
+	// the keypad (2: the rows and the lines between them and round them;
+	// 1: no line round them; 0: the rows together)
+	room := 0
+	switch {
+	case content.Height >= 2*thisRef.rows+1:
+		room = 2
+	case content.Height >= 2*thisRef.rows-1:
+		room = 1
+	}
+	if room != thisRef.gap {
+		thisRef.gap = room
+		thisRef.grid.SetGap(ui.Size{Width: 1, Height: min(room, 1)})
+		thisRef.grid.SetPadding(ui.Symmetric(room/2, 1))
+	}
+	ui.Place(thisRef.grid, content)
+}
+
+func (thisRef *keypadBox) Paint(*ui.Painter) {}
 
 // tipOf is a tab's or a key's tip: what it does, and its keys, as the
 // desktop UI writes them ("Everyday sums… (Alt+1)").
@@ -542,19 +641,24 @@ func (thisRef *view) setting(change func(*calcapi.Settings)) {
 	thisRef.call(func(ctx context.Context) error { _, err := thisRef.calculator.SetSettings(ctx, settings); return err })
 }
 
-func (thisRef *view) askTaxRate() {
-	input := widgets.NewInput("Tax rate in percent")
-	input.SetText(thisRef.state.Settings.TaxRate)
-	var dialog *widgets.Dialog
-	submit := func(text string) {
-		dialog.Close()
-		thisRef.setting(func(settings *calcapi.Settings) { settings.TaxRate = strings.TrimSuffix(strings.TrimSpace(text), "%") })
+// toggle is a toggle of the top line, as the window's title bar has them:
+// a button lit while on (the daemon's state, show), its tip the window's;
+// a press asks the daemon to turn the setting and gives the keys back.
+func (thisRef *view) toggle(title, tip string, turn func(*calcapi.Settings)) *widgets.Button {
+	made := widgets.NewButton(title, func() {
+		thisRef.setting(turn)
+		thisRef.display.Focus()
+	})
+	made.SetOn(false)
+	thisRef.tips.Set(made, tip)
+	return made
+}
+
+// toTaxRate goes to Office's tax rate, while it is shown (advanced).
+func (thisRef *view) toTaxRate() {
+	if !thisRef.taxRow.Hidden() {
+		thisRef.taxRate.Focus()
 	}
-	input.OnSubmit(submit)
-	cancel := widgets.NewButton("Cancel", func() { dialog.Close() })
-	set := widgets.NewButton("Set", func() { submit(input.Text()) })
-	set.SetPrimary(true)
-	dialog = widgets.ShowDialog(thisRef.app, "Tax rate", input, cancel, set)
 }
 
 func (thisRef *view) copy() {
@@ -576,8 +680,20 @@ func (thisRef *view) show(state calcapi.State) {
 	thisRef.panel.set(state.Panel, thisRef.modeTitle(state.Mode))
 	thisRef.showModes(state.Modes)
 	thisRef.showMode(state.Mode)
-	thisRef.showTape.SetChecked(state.Settings.Tape)
-	thisRef.advanced.SetChecked(state.Settings.Advanced)
+	setOn(thisRef.showTape, state.Settings.Tape)
+	setOn(thisRef.advanced, state.Settings.Advanced)
+	setOn(thisRef.grouping, state.Settings.Grouping)
+	thisRef.undo.SetDisabled(!state.CanUndo)
+	thisRef.redo.SetDisabled(!state.CanRedo)
+	if thisRef.taxRow.Hidden() == state.Settings.Advanced {
+		thisRef.taxRow.SetHidden(!state.Settings.Advanced)
+		if !state.Settings.Advanced && thisRef.taxRate.Focused() {
+			thisRef.display.Focus()
+		}
+	}
+	if !thisRef.taxRate.Focused() && thisRef.taxRate.Text() != state.Settings.TaxRate {
+		thisRef.taxRate.SetText(state.Settings.TaxRate)
+	}
 	if thisRef.tapeBox.Hidden() == state.Settings.Tape {
 		thisRef.tapeBox.SetHidden(!state.Settings.Tape)
 	}
@@ -594,6 +710,13 @@ func (thisRef *view) show(state calcapi.State) {
 		thisRef.tape.SetSelected(len(state.Tape) - 1) // the newest in sight
 	}
 	thisRef.tape.Invalidate()
+}
+
+// setOn lights a toggle, or not, as the daemon says.
+func setOn(button *widgets.Button, on bool) {
+	if button.On() != on {
+		button.SetOn(on)
+	}
 }
 
 // modeTitle is a tab's title, by its ID: a tab not shown now's too.

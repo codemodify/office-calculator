@@ -245,10 +245,25 @@ function redo(): void {
 	call((c) => c.Redo());
 }
 
-for (const [id, run] of [["undo", undo], ["redo", redo]] as const) {
+// --- the top bar --------------------------------------------------------------
+
+// The top bar is the desktop UI's title bar: show tape, advanced and 1k
+// sep, toggles lit while on (aria-pressed, as the daemon says), then Undo
+// and Redo. None of them has a key of its own but Undo and Redo; a click
+// leaves the keys with the keypad.
+const toggles: [string, (settings: Settings) => void][] = [
+	["show-tape", (s) => (s.tape = !s.tape)],
+	["advanced", (s) => (s.advanced = !s.advanced)],
+	["grouping", (s) => (s.grouping = !s.grouping)],
+];
+for (const [id, run] of [["undo", undo], ["redo", redo], ...toggles.map(([id, turn]) => [id, () => setting(turn)] as const)] as const) {
 	const button = $<HTMLButtonElement>(id);
 	button.addEventListener("mousedown", (event) => event.preventDefault()); // the keys stay with the keypad
 	button.addEventListener("click", run);
+}
+
+function setPressed(id: string, on: boolean): void {
+	$(id).setAttribute("aria-pressed", String(on));
 }
 
 // --- the settings -------------------------------------------------------------
@@ -260,9 +275,6 @@ function setting(change: (settings: Settings) => void): void {
 	call((c) => c.SetSettings(settings));
 }
 
-$<HTMLInputElement>("show-tape").addEventListener("change", (event) => setting((s) => (s.tape = (event.target as HTMLInputElement).checked)));
-$<HTMLInputElement>("advanced").addEventListener("change", (event) => setting((s) => (s.advanced = (event.target as HTMLInputElement).checked)));
-$<HTMLInputElement>("grouping").addEventListener("change", (event) => setting((s) => (s.grouping = (event.target as HTMLInputElement).checked)));
 const tax = $<HTMLInputElement>("tax");
 tax.addEventListener("change", () => setting((s) => (s.taxRate = tax.value.trim().replace(/%$/, ""))));
 tax.addEventListener("keydown", (event) => {
@@ -325,11 +337,11 @@ function render(next: State): void {
 	if (next.notice && next.notice !== lastNotice) toast(next.notice);
 	lastNotice = next.notice ?? "";
 
-	$<HTMLInputElement>("grouping").checked = next.settings.grouping;
+	setPressed("grouping", next.settings.grouping);
 	$<HTMLButtonElement>("undo").disabled = !next.canUndo;
 	$<HTMLButtonElement>("redo").disabled = !next.canRedo;
-	$<HTMLInputElement>("show-tape").checked = !!next.settings.tape;
-	$<HTMLInputElement>("advanced").checked = !!next.settings.advanced;
+	setPressed("show-tape", !!next.settings.tape);
+	setPressed("advanced", !!next.settings.advanced);
 	$("tax-rate").hidden = !next.settings.advanced; // Office's, while it is shown
 	document.querySelector("main")?.classList.toggle("no-tape", !next.settings.tape);
 	if (document.activeElement !== tax) tax.value = next.settings.taxRate;

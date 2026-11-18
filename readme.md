@@ -60,9 +60,10 @@ survey of today's calculators in
 # tabs
 
 It starts basic: Simple's keypad alone, no tab bar. **Advanced** shows
-all nine tabs: the "advanced" toggle beside "show tape" in the GUI's
-title bar, the "Advanced" box beside "Show tape" in the web page and the
-TUI (on its bottom line: a click, or Tab to it and Space). It has no key.
+all nine tabs, in a bar at the foot, under the keys: the "advanced"
+toggle beside "show tape" in the GUI's title bar, the same toggle in the
+web page's top bar and on the TUI's top line (a click, or Tab to it and
+Space). It has no key.
 Like the tape, it shows in every UI at
 once; unlike it, it is never kept: every start of the daemon is basic
 again. Going basic from another tab shows Simple; each tab keeps its work
@@ -125,8 +126,8 @@ You can also type the functions by name (`sqrt sin cos tan ln log`) and
 result back into the expression. Each UI also has:
 
 - undo and redo: `Ctrl+Z`, and `Ctrl+Shift+Z` or `Ctrl+Y`, with the
-  Undo and Redo buttons in the web page and their icons in the GUI's
-  title bar. The daemon keeps one
+  Undo and Redo buttons after the toggles (their icons in the GUI's
+  title bar), greyed while there is nothing to take back or make again. The daemon keeps one
   history for every UI, while it runs: a key (the digits of a number
   typed one after another are one step), a pasted text, a form's field
   (its keystrokes one step), an action, a tab, Advanced, the memory, a
@@ -135,16 +136,22 @@ result back into the expression. Each UI also has:
   keys undo its own text. The TUI has no suspend key, since `Ctrl+Z` is
   Undo there;
 - copy the value: `c` in the TUI, `Ctrl+C` in the others;
-- the tape is hidden until you ask for it with the "Show tape" box (no
-  key; "show tape" in the GUI's title bar); it is a setting, so it shows
-  in every UI and stays as you left it;
-- every tab (Advanced) or Simple's alone: the "Advanced" box (no key;
-  "advanced" in the GUI's title bar); in every UI, for the daemon's run
-  only;
-- clear the tape (`Ctrl+K` in the TUI);
-- set the tax rate (`Ctrl+E` in the TUI);
+- the tape is hidden until you ask for it with the "show tape" toggle
+  (no key); it is a setting, so it shows in every UI and stays as you
+  left it;
+- every tab (Advanced) or Simple's alone: the "advanced" toggle (no
+  key); in every UI, for the daemon's run only;
+- clear the tape: the tape's "Clear tape" button (`Ctrl+K` in the TUI);
+- set Office's tax rate: "Office tax %" under the keys while advanced
+  (`Ctrl+E` goes to it in the TUI);
 - angles in degrees or radians (`Ctrl+D` in the TUI);
-- thousands separators on or off (`Ctrl+G` in the TUI).
+- thousands separators on or off: the "1k sep" toggle (`Ctrl+G` in the
+  TUI).
+
+The three UIs have the same controls in the same order: the GUI's title
+bar is the web page's top bar and the TUI's top line ("show tape",
+"advanced", "1k sep", Undo, Redo, at the right), and the tabs are at the
+foot in each.
 
 The GUI's window is the basic calculator's size, with nothing round it,
 and its title bar holds, at its right, "show tape" and "advanced" (icons)

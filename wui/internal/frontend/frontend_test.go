@@ -28,13 +28,13 @@ func TestThePageIsBuilt(t *testing.T) {
 	}
 }
 
-// The tape and Advanced are boxes with no key (the owner, 2026-11-13):
-// the page has both boxes, no tip names Alt+T or Alt+A, the bundle no
-// longer listens for those keys (the code of T or A), and a box with the
-// focus is not a field (isField), so the keys still reach the keypad.
+// The tape and Advanced have no key (the owner, 2026-11-13): the page has
+// both toggles, no tip names Alt+T or Alt+A, the bundle no longer listens
+// for those keys (the code of T or A), and a check box with the focus is
+// not a field (isField), so the keys still reach the keypad.
 func TestTheBoxesHaveNoKeys(t *testing.T) {
 	page := read(t, "index.html")
-	for _, want := range []string{`<input type="checkbox" id="show-tape"> Show tape`, `<input type="checkbox" id="advanced"> Advanced`} {
+	for _, want := range []string{`id="show-tape" aria-pressed="false"`, `id="advanced" aria-pressed="false"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page has no %q", want)
 		}
@@ -98,15 +98,16 @@ var endsOnlySignedIn = regexp.MustCompile(`function \w+\(\)\{\w+\|\|!\w+\|\|\(\w
 // (endSession) right after, nothing chained to the answer.
 var signOutAtOnce = regexp.MustCompile(`"sign-out"\)\.addEventListener\("click",\(\)=>\{fetch\("/logout",\{[^}]*keepalive:!0[^}]*\}\)\.catch\(\(\)=>\{\}\),\w+\(\)\}\)`)
 
-// Undo and Redo: two buttons at the start of the settings row, off until
-// the daemon's state says there is something to take back or make again;
-// Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y, reach the daemon's Undo and Redo
-// (after the check that leaves a field's keys to the field).
+// Undo and Redo: two buttons after the toggles in the top bar, as the
+// desktop UI's title bar has them, off until the daemon's state says there
+// is something to take back or make again; Ctrl+Z, and Ctrl+Shift+Z or
+// Ctrl+Y, reach the daemon's Undo and Redo (after the check that leaves a
+// field's keys to the field).
 func TestUndoAndRedo(t *testing.T) {
 	page := read(t, "index.html")
 	for _, want := range []string{
-		`<button type="button" id="undo" title="Take back the last change (Ctrl+Z)" disabled>Undo</button>`,
-		`<button type="button" id="redo" title="Make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)" disabled>Redo</button>`,
+		`<button type="button" id="undo" title="Undo: take back the last change (Ctrl+Z)" disabled>Undo</button>`,
+		`<button type="button" id="redo" title="Redo: make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)" disabled>Redo</button>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page has no %q", want)
@@ -121,6 +122,51 @@ func TestUndoAndRedo(t *testing.T) {
 	} {
 		if !want.MatchString(bundle) {
 			t.Errorf("the bundle has no %s", want)
+		}
+	}
+}
+
+// The page has the desktop UI's controls, signed off (2026-11-16): a top
+// bar with show tape, advanced and 1k sep (toggles: aria-pressed, the
+// daemon's state; the window's words and tips), then Undo and Redo, in that
+// order; Office's tax rate under the keys ("Office tax %", while
+// advanced); the tab bar at the foot, after the calculator and the tape.
+// The old words ("Show tape", "Advanced", "1,000 separators") are gone.
+func TestTheWindowsControls(t *testing.T) {
+	page := read(t, "index.html")
+	bar := regexp.MustCompile(`(?s)<header class="bar"[^>]*>(.*?)</header>`).FindStringSubmatch(page)
+	if bar == nil {
+		t.Fatal("the page has no top bar")
+	}
+	at := -1
+	for _, want := range []string{
+		`id="show-tape" aria-pressed="false" title="show tape: every sum worked out, beside the keys">show tape</button>`,
+		`id="advanced" aria-pressed="false" title="advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date &amp; units">advanced</button>`,
+		`id="grouping" aria-pressed="true" title="Thousands separators: group the digits by thousands, 1,234,567">1k sep</button>`,
+		`id="undo"`, `id="redo"`,
+	} {
+		next := strings.Index(bar[1], want)
+		if next <= at {
+			t.Fatalf("the top bar has no %q after the controls before it:\n%s", want, bar[1])
+		}
+		at = next
+	}
+	for _, gone := range []string{"> Show tape", "> Advanced", "1,000 separators", `type="checkbox"`, ">Tax % "} {
+		if strings.Contains(page, gone) {
+			t.Errorf("the page still has %q", gone)
+		}
+	}
+	keypad, tax, tape, tabs := strings.Index(page, `id="keypad"`), strings.Index(page, `<label>Office tax % <input type="text" id="tax"`), strings.Index(page, `id="tape"`), strings.Index(page, `id="tabs"`)
+	if keypad < 0 || tax < keypad || tape < tax || tabs < tape {
+		t.Errorf("not keys, tax rate, tape, tabs in that order: %d, %d, %d, %d", keypad, tax, tape, tabs)
+	}
+	if !strings.Contains(page, `<div class="settings" id="tax-rate" hidden>`) {
+		t.Error("Office's tax rate is not hidden until advanced")
+	}
+	script := read(t, "app.js")
+	for _, want := range []string{`"aria-pressed"`, `"show-tape"`, `"grouping"`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js has no %s", want)
 		}
 	}
 }

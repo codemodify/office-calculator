@@ -14,9 +14,9 @@ export interface PanelHandlers {
 
 // isField says an element is one of the panel's fields (or any field):
 // the keypad's keys do not fire while one has the focus. A check box is
-// not one: it takes no text, so the keys typed after clicking "Show tape"
-// or "Advanced" (which have no key of their own) still reach the keypad,
-// and Space still turns the box.
+// not one: it takes no text, so the keys typed after clicking one still
+// reach the keypad, and Space still turns the box. (The top bar's toggles
+// are buttons, which keep no focus from a click.)
 export function isField(target: EventTarget | null): boolean {
 	return (target instanceof HTMLInputElement && target.type !== "checkbox") || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
 }

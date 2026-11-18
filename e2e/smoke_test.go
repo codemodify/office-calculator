@@ -90,7 +90,13 @@ func TestSmoke(t *testing.T) {
 	})
 	step(t, "terminal UI shows its main screen", func(t *testing.T) {
 		tui = startTTY(top, "tui", tuiBinary, places.Environ(), "--daemon", socket)
-		tui.waitFor(t, "main screen", smokeWait, "Show tape", "Advanced", "Undo")
+		// the desktop UI's title bar on the top line, in its order (the GUI
+		// signed off, 2026-11-16)
+		tui.waitFor(t, "main screen", smokeWait, "show tape", "advanced", "1k sep", "Undo", "Redo")
+		top := strings.SplitN(tui.text(), "\n", 2)[0]
+		if !inOrder(top, "show tape", "advanced", "1k sep", "Undo", "Redo") {
+			t.Fatalf("the top line is not show tape, advanced, 1k sep, Undo, Redo:\n%s", top)
+		}
 		web.wait(t, "two UIs connected", func(s calcapi.State) bool { return s.Clients == 2 })
 		tui.save("main")
 	})
@@ -122,17 +128,31 @@ func TestSmoke(t *testing.T) {
 		tui.send(t, ctrl('p'))
 		web.wait(t, "the memory holds 25", func(s calcapi.State) bool { return s.Memory == "25" })
 	})
-	step(t, "terminal: Show tape shows the tape in every UI", func(t *testing.T) {
-		tui.click(t, "Show tape")
+	step(t, "terminal: show tape shows the tape in every UI", func(t *testing.T) {
+		tui.click(t, "show tape")
 		web.wait(t, "the setting is on", func(s calcapi.State) bool { return s.Settings.Tape })
 		tui.waitFor(t, "the tape's lines", smokeWait, "─ Tape ", "= 84", "= 0.666666666667")
 		tui.save("tape")
 	})
-	step(t, "terminal: Advanced shows every tab", func(t *testing.T) {
-		tui.click(t, "Advanced")
+	step(t, "terminal: advanced shows every tab, at the foot, and Office's tax rate under the keys", func(t *testing.T) {
+		tui.click(t, "advanced")
 		web.wait(t, "nine tabs", func(s calcapi.State) bool { return s.Settings.Advanced && len(s.Modes) == 9 })
-		tui.waitFor(t, "the tab bar", smokeWait, "Office", "Programmer")
+		tui.waitFor(t, "the tab bar", smokeWait, "2 Office", "7 Programmer", "Office tax %")
+		_, equals, _ := tui.where("±")
+		_, tax, _ := tui.where("Office tax %")
+		_, tabs, _ := tui.where("2 Office")
+		if !(equals < tax && tax < tabs) {
+			t.Fatalf("not the keys (row %d), the tax rate (%d), the tabs (%d) down the screen:\n%s", equals, tax, tabs, tui.text())
+		}
 		tui.save("advanced")
+	})
+	step(t, "terminal: Office's tax rate set in its field (Ctrl+E)", func(t *testing.T) {
+		tui.send(t, ctrl('e'))
+		time.Sleep(50 * time.Millisecond)
+		tui.send(t, strings.Repeat(keyBackspace, 4))
+		tui.typeText(t, "19")
+		tui.send(t, keyEnter)
+		web.wait(t, "the rate", func(s calcapi.State) bool { return s.Settings.TaxRate == "19" })
 	})
 	step(t, "terminal: Alt+2 switches to Office for every UI", func(t *testing.T) {
 		tui.send(t, "\x1b2")
@@ -149,13 +169,19 @@ func TestSmoke(t *testing.T) {
 		tui.send(t, ctrl('y'))
 		web.wait(t, "made again", func(s calcapi.State) bool { return s.Display == "30" && !s.CanRedo })
 	})
-	step(t, "terminal: 1,000 separators off and on (Ctrl+G)", func(t *testing.T) {
+	step(t, "terminal: the Undo and Redo buttons", func(t *testing.T) {
+		tui.click(t, "Undo")
+		web.wait(t, "taken back", func(s calcapi.State) bool { return s.CanRedo && s.Display != "30" })
+		tui.click(t, "Redo")
+		web.wait(t, "made again", func(s calcapi.State) bool { return s.Display == "30" && !s.CanRedo })
+	})
+	step(t, "terminal: 1k sep off (a click) and on (Ctrl+G)", func(t *testing.T) {
 		tui.send(t, keyEscape)
 		tui.typeText(t, "1234567")
 		web.wait(t, "grouped", func(s calcapi.State) bool { return s.Display == "1,234,567" })
-		tui.send(t, ctrl('g'))
+		tui.click(t, "1k sep")
 		web.wait(t, "not grouped", func(s calcapi.State) bool { return !s.Settings.Grouping && s.Display == "1234567" })
-				tui.send(t, ctrl('g'))
+		tui.send(t, ctrl('g'))
 		web.wait(t, "grouped again", func(s calcapi.State) bool { return s.Settings.Grouping && s.Display == "1,234,567" })
 	})
 	step(t, "web: what the web types shows in the terminal", func(t *testing.T) {
@@ -189,8 +215,13 @@ func TestSmoke(t *testing.T) {
 			t.Fatalf("a mode with no name: %v", s.Modes)
 		}
 	})
-	step(t, "terminal: Advanced off goes back to Simple alone", func(t *testing.T) {
-		tui.click(t, "Advanced")
+	step(t, "terminal: Clear tape on the tape clears it in every UI", func(t *testing.T) {
+		web.wait(t, "lines on the tape", func(s calcapi.State) bool { return len(s.Tape) > 0 })
+		tui.click(t, "Clear tape")
+		web.wait(t, "the tape empty", func(s calcapi.State) bool { return len(s.Tape) == 0 })
+	})
+	step(t, "terminal: advanced off goes back to Simple alone", func(t *testing.T) {
+		tui.click(t, "advanced")
 		web.wait(t, "Simple alone", func(s calcapi.State) bool { return !s.Settings.Advanced && len(s.Modes) == 1 })
 	})
 	step(t, "terminal: Ctrl+C quits, the daemon goes on", func(t *testing.T) {
@@ -213,4 +244,17 @@ func connectWeb(t *testing.T, ctx context.Context, address string) *renderer {
 		Failed:    func(err error) { t.Logf("web: %v", err) },
 	})
 	return made
+}
+
+// inOrder says each of words is in line, each after the one before.
+func inOrder(line string, words ...string) bool {
+	at := -1
+	for _, word := range words {
+		next := strings.Index(line, word)
+		if next <= at {
+			return false
+		}
+		at = next
+	}
+	return true
 }

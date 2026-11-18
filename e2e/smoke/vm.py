@@ -34,9 +34,31 @@ def smoke(s):
         page = s.browser().open(PAGE, 1100, 760)
         page.wait("the display shows 0 and the keypad is drawn",
                   "document.querySelector('#display')?.textContent === '0' && document.querySelectorAll('#keypad button').length >= 20")
+        # the desktop UI's title bar as the page's top bar, in its order
+        # (the GUI signed off, 2026-11-16), at its right end
+        page.wait("the top bar: show tape, advanced, 1k sep, Undo, Redo",
+                  "[...document.querySelectorAll('header.bar button')].map(b => b.textContent).join('|') === 'show tape|advanced|1k sep|Undo|Redo'")
+        page.wait("the bar's controls at the right", "(() => { const b = document.querySelector('header.bar').getBoundingClientRect();"
+                                                     " const r = document.querySelector('#redo').getBoundingClientRect(); return b.right - r.right < 4; })()")
+        page.wait("1k sep on, Undo off", "document.querySelector('#grouping').getAttribute('aria-pressed') === 'true' && document.querySelector('#undo').disabled")
         page.shot("main")
     with s.step("GUI: the window opens at the basic calculator's size", critical=True):
         gui = s.gui("gui", "office-calculator-gui", home=me)
+        # under sway the frame turns the toolkit's once the window is first
+        # active (goframework R266) and the calculator fits itself to it a
+        # few pixels larger; since 2026-11-17 that comes after pretry's
+        # settle (337x517 -> 347x524, the GUI unchanged): the first size is
+        # the one it has once focused and steady again
+        gui.focus()
+        settled = gui.first
+        try:
+            s.wait("the frame turned", lambda: gui.size() != settled, timeout=3)
+        except Exception:
+            pass
+        time.sleep(0.5)
+        if gui.size() != gui.first:
+            s.note(f"gui: {gui.first[0]}x{gui.first[1]} settled, {gui.size()[0]}x{gui.size()[1]} once focused (R266)")
+            gui.first = gui.size()
         w, h = gui.first
         s.check(w < 760 and h < 700, "the basic calculator is snug", f"{w}x{h}")
         gui.dump("main")
@@ -95,7 +117,7 @@ def smoke(s):
         s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100)
         s.check(gui.size()[1] == gui.first[1], "the height kept", f"{gui.first} -> {gui.size()}")
         s.check(tuple(gui.window()["frame"][:2]) == origin, "the top left kept (it grows to the right)", f"{origin} -> {gui.window()['frame'][:2]}")
-        page.wait("the page's box follows", "document.querySelector('#show-tape')?.checked === true")
+        page.wait("the page's toggle follows", "document.querySelector('#show-tape')?.getAttribute('aria-pressed') === 'true'")
         gui.shot("tape", may_grow=True)
     with s.step("GUI: hiding the tape gives the first size back, the top left kept"):
         gui.press("show tape")
@@ -111,6 +133,9 @@ def smoke(s):
         s.check(tabs and equals and tabs[0]["box"][1] > equals[0]["box"][1], "the tabs under the keys",
                 f"tabs {tabs[0]['box'] if tabs else None}, = {equals[0]['box'] if equals else None}")
         page.wait("the page's tabs", "!document.querySelector('#tabs').hidden && document.querySelectorAll('#tabs button').length === 9")
+        page.wait("the page's tabs at the foot, under the keys and the tax rate",
+                  "(() => { const t = document.querySelector('#tabs').getBoundingClientRect(), k = document.querySelector('#keypad').getBoundingClientRect(),"
+                  " x = document.querySelector('#tax-rate'); return !x.hidden && x.textContent.includes('Office tax %') && t.top > k.bottom && t.top > x.getBoundingClientRect().bottom; })()")
         gui.shot("advanced", may_grow=True)
     with s.step("GUI: advanced and the tape together still fit the screen"):
         gui.press("show tape")
@@ -143,6 +168,31 @@ def smoke(s):
         gui.shot("no-separators")
         gui.press("1k sep")
         page.wait("grouped again", "document.querySelector('#display')?.textContent === '1,234,567'")
+    with s.step("web: the page's 1k sep, Undo and Redo"):
+        page.press("#grouping")
+        page.wait("not grouped", "document.querySelector('#display')?.textContent === '1234567' && document.querySelector('#grouping').getAttribute('aria-pressed') === 'false'")
+        page.shot("no-separators")
+        page.press("#undo")
+        page.wait("grouped again by Undo", "document.querySelector('#display')?.textContent === '1,234,567' && !document.querySelector('#redo').disabled")
+        page.press("#redo")
+        page.wait("not grouped again by Redo", "document.querySelector('#display')?.textContent === '1234567' && document.querySelector('#redo').disabled")
+        page.press("#grouping")
+        page.wait("grouped", "document.querySelector('#display')?.textContent === '1,234,567'")
+    with s.step("web: the page's advanced shows the tabs at the foot and Office's tax rate; the terminal shows them too"):
+        page.press("#advanced")
+        page.wait("nine tabs at the foot", "!document.querySelector('#tabs').hidden && document.querySelector('#tabs').getBoundingClientRect().top > document.querySelector('#keypad').getBoundingClientRect().bottom")
+        page.eval("(() => { const t = document.querySelector('#tax'); t.focus(); t.select(); return true; })()")
+        page.type("18")
+        page.key("Enter")
+        if tui is not None:
+            s.wait("the terminal's tabs at the foot, the rate set in the page, the keypad's last row in sight",
+                   lambda: "Office tax % 18" in tui.screen_text() and "2 Office" in tui.screen_text() and "±" in tui.screen_text(), timeout=8,
+                   seen=lambda: tui.screen_text()[-600:])
+            tui.shot("advanced")
+        page.shot("advanced")
+        page.press("#advanced")
+        page.wait("basic again", "document.querySelector('#tabs').hidden && document.querySelector('#tax-rate').hidden")
+        s.wait("the GUI back at its first size", lambda: gui.size() == gui.first, seen=gui.size)
     with s.step("GUI: Settings opens a window of its own within the screen"):
         gui.press("Settings")
         s.wait("a second window", lambda: len(gui.windows()) == 2)

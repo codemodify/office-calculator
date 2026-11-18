@@ -44,7 +44,20 @@
     main.no-tape { grid-template-columns: minmax(320px, 560px); max-width: 560px; }
     main.no-tape .tape { display: none; }
 
-    /* the tab bar: scrolls sideways when the screen is narrow */
+    /* the top bar, as the desktop UI's title bar: the room at its start,
+       then show tape, advanced, 1k sep (toggles, lit while on), Undo, Redo */
+    .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .bar button {
+      font: inherit; font-size: 13px; border: 1px solid var(--key-border); background: var(--panel); color: var(--text);
+      border-radius: 7px; padding: 4px 11px; cursor: pointer; box-shadow: var(--shadow);
+    }
+    .bar button:hover { background: var(--key-hover); }
+    .bar button[aria-pressed=true] { background: var(--accent); color: var(--key-equals-text); border-color: transparent; font-weight: 600; }
+    .bar button:disabled { opacity: 0.45; cursor: default; background: var(--panel); }
+    .bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+    /* the tab bar, at the foot (as the desktop UI's): scrolls sideways when
+       the screen is narrow */
     .tabs {
       grid-column: 1 / -1; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin;
       background: var(--panel); border-radius: 12px; box-shadow: var(--shadow); padding: 5px;
@@ -151,17 +164,10 @@
     .actions button:hover, .tape header button:hover { background: var(--key-hover); }
     .actions button.primary { background: var(--key-equals); color: var(--key-equals-text); border-color: transparent; font-weight: 600; }
 
-    .settings { display: flex; align-items: center; gap: 14px; margin-top: 14px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
-    .settings label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-    .settings label[hidden] { display: none; }
-    .settings input[type=text] { width: 64px; font-size: 13px; padding: 3px 6px; }
-    .settings .grow { flex: 1; }
-    .settings button {
-      font: inherit; font-size: 13px; border: 1px solid var(--key-border); background: var(--key); color: var(--text);
-      border-radius: 7px; padding: 3px 10px; cursor: pointer;
-    }
-    .settings button:hover { background: var(--key-hover); }
-    .settings button:disabled { opacity: 0.45; cursor: default; background: var(--key); }
+    /* Office's tax rate, under the keys while advanced */
+    .settings { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+    .settings label { display: flex; align-items: center; gap: 6px; }
+    .settings input[type=text] { width: 70px; font-size: 13px; padding: 3px 6px; }
 
     .ended { max-width: 520px; margin: 48px auto; }
     .ended h2 { font-size: 18px; margin: 0 0 8px; }
@@ -193,7 +199,13 @@
 </head>
 <body>
   <main class="no-tape">
-    <nav class="tabs" id="tabs" role="tablist" aria-label="Calculators" hidden></nav>
+    <header class="bar" aria-label="Controls">
+      <button type="button" class="toggle" id="show-tape" aria-pressed="false" title="show tape: every sum worked out, beside the keys">show tape</button>
+      <button type="button" class="toggle" id="advanced" aria-pressed="false" title="advanced: every tab, Office, TAX, Currency, Science, Math, Programmer, Financial, Date &amp; units">advanced</button>
+      <button type="button" class="toggle" id="grouping" aria-pressed="true" title="Thousands separators: group the digits by thousands, 1,234,567">1k sep</button>
+      <button type="button" id="undo" title="Undo: take back the last change (Ctrl+Z)" disabled>Undo</button>
+      <button type="button" id="redo" title="Redo: make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)" disabled>Redo</button>
+    </header>
     <section class="card calculator" id="calculator" role="tabpanel">
       <div class="lcd" role="status" aria-live="polite">
         <div class="status"><span class="indicators" id="indicators"></span><span id="status"></span></div>
@@ -204,14 +216,8 @@
       </div>
       <div class="keypad" id="keypad"></div>
       <div class="panel" id="panel" hidden></div>
-      <div class="settings">
-        <button type="button" id="undo" title="Take back the last change (Ctrl+Z)" disabled>Undo</button>
-        <button type="button" id="redo" title="Make again what Undo took back (Ctrl+Shift+Z, Ctrl+Y)" disabled>Redo</button>
-        <label title="Show the tape beside the calculator"><input type="checkbox" id="show-tape"> Show tape</label>
-        <label title="Show every tab, or Simple alone"><input type="checkbox" id="advanced"> Advanced</label>
-        <label><input type="checkbox" id="grouping" checked> 1,000 separators</label>
-        <span class="grow"></span>
-        <label id="tax-rate" hidden>Tax % <input type="text" id="tax" value="20" inputmode="decimal"></label>
+      <div class="settings" id="tax-rate" hidden>
+        <label>Office tax % <input type="text" id="tax" value="20" inputmode="decimal"></label>
       </div>
     </section>
     <section class="card tape" aria-label="Tape">
@@ -219,6 +225,7 @@
       <ol id="tape"></ol>
       <footer><span>Grand total</span><b id="grand-total">0</b></footer>
     </section>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Calculators" hidden></nav>
   </main>
   <section class="card ended" id="session-ended" role="alert" hidden>
     <h2>Session ended</h2>

@@ -79,6 +79,13 @@ setsid nohup konsole --hide-menubar -e "$PWD/bin/office-calculator-tui" &
   move UserPlaces' folders) and other ports (e.g. 50410/50411), as e2e/
   does.
 
+## 2026-11-18: goframework R298, R301, R303 adopted
+
+- R298: tui/view_test.go reads the buttons' state (`Button.Disabled()`, `Title()`) where it compared painted cells: Undo and Redo greyed while the daemon has nothing to take back or make again, the row action's button while no row is.
+- R301: tui/settings.go keeps no theme code of its own: terminal-ui-widgets/owntheme's page (its note set to the calculator's words), the same file office-calculator-tui-theme.json; tui/main.go starts with `owntheme.Apply`.
+- R303: the dialog re-fill after a theme change is gone; TestSettingsLightOrDark (which failed without it) passes without it.
+- Checks: go test -race ./...; vet on linux, windows, darwin, freebsd; the full pre-try gate.
+
 ## 2026-11-18: parity round 3 (the owner's answers to round 2's questions)
 
 - **Alt+X quits the TUI** (answer 1, every TUI): app.quit is Alt+X alone; the top line's × stays; Ctrl+Q stays M− (answer 2); the window has no Alt+X. Tests TestTheWindowsKeysAlone; e2e/smoke/vm.py starts a second TUI and ends it with Alt+X.
@@ -109,8 +116,8 @@ the session's scratchpad parity/office-calculator.md, "Round 2".
 - **Themes:** TUI Settings (top line, after Redo): Appearance, Light
   (default) or Dark, applied at once, kept in
   ~/.config/office-calculator/office-calculator-tui-theme.json
-  (tui/settings.go; R301's terminal-ui-widgets/owntheme would replace it;
-  R301's row still lists "the terminal's colours", which rule 4 drops).
+  (tui/settings.go, on terminal-ui-widgets/owntheme since R301 landed,
+  2026-11-18; the open dialog follows the theme by itself, R303).
   Page: a gear opens a dialog, Light (default) or Dark, kept in
   localStorage `office-calculator-wui-theme`; prefers-color-scheme is no
   longer followed.
@@ -202,8 +209,9 @@ three-way table: the session's scratchpad parity/office-calculator.md
 - **Checks:** go test -race ./...; vet on linux, windows, darwin,
   freebsd; the pre-try gate PASSES (2026-11-17, 26 VM steps; the TUI's
   and the page's shots looked at).
-- **Framework:** R298 filed (terminal-ui-widgets Button has no
-  `Disabled()`/`Title()` readers; the test compares painted cells).
+- **Framework:** R298 closed 2026-11-18: the tests read
+  `Button.Disabled()`/`Title()` (TestTheWindowsControls,
+  TestRowActionUnderTheTable).
 - **The GUI is unchanged** (no file under gui/ touched).
 
 ## 2026-11-15: the smoke tests, the pre-try gate (the owner's decision)

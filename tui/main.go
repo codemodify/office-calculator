@@ -50,6 +50,7 @@ import (
 	"goframework.io/terminal"
 	ui "goframework.io/terminal-ui"
 	widgets "goframework.io/terminal-ui-widgets"
+	"goframework.io/terminal-ui-widgets/owntheme"
 	"goframework.io/terminal/input"
 )
 
@@ -104,7 +105,7 @@ func run(given *flags) error {
 
 	app := ui.New(ui.Options{Mouse: ui.MouseAll, Title: "office-calculator"})
 	view := &view{app: app, ctx: ctx, themePath: themeFile()}
-	app.SetTheme(themeOf(readTheme(view.themePath))) // Light until Dark is picked
+	owntheme.Apply(app, view.themePath) // Light until Dark is picked
 	view.calculator = link.Start(ctx, link.Options{
 		Address: address, Name: "terminal", Version: Version, Token: token,
 		Ensure: given.Daemon == "", // the default address: started when it does not answer (R115)

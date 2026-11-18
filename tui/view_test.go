@@ -14,6 +14,7 @@ import (
 	"github.com/codemodify/office-calculator/engine"
 	"github.com/codemodify/office-calculator/internal/service"
 	ui "goframework.io/terminal-ui"
+	"goframework.io/terminal-ui-widgets/owntheme"
 	"goframework.io/terminal-ui/uitest"
 	"goframework.io/terminal/input"
 )
@@ -708,8 +709,9 @@ func TestTheWindowsControls(t *testing.T) {
 	}
 	// Undo greyed, and a click on it does nothing, while there is nothing
 	// to take back
-	undoAt := ui.NodeOf(thisRef.undo).Bounds()
-	greyed := driver.Cell(undoAt.X+1, undoAt.Y)
+	if !thisRef.undo.Disabled() || !thisRef.redo.Disabled() || thisRef.undo.Title() != "Undo" || thisRef.redo.Title() != "Redo" {
+		t.Fatalf("at the start: %q disabled %v, %q disabled %v", thisRef.undo.Title(), thisRef.undo.Disabled(), thisRef.redo.Title(), thisRef.redo.Disabled())
+	}
 	click(driver, thisRef.undo)
 	driver.Settle()
 	if thisRef.state.CanUndo || thisRef.state.Display != "0" {
@@ -732,12 +734,16 @@ func TestTheWindowsControls(t *testing.T) {
 	// Undo and Redo, clicked; Undo no longer greyed
 	driver.Wait(func() bool { return thisRef.state.CanUndo })
 	driver.Settle()
-	if lit := driver.Cell(undoAt.X+1, undoAt.Y); lit == greyed {
-		t.Fatalf("Undo looks the same with something to take back: %+v", lit)
+	if thisRef.undo.Disabled() || !thisRef.redo.Disabled() {
+		t.Fatalf("with something to take back: Undo disabled %v, Redo disabled %v", thisRef.undo.Disabled(), thisRef.redo.Disabled())
 	}
 	before := thisRef.state
 	click(driver, thisRef.undo)
 	driver.Wait(func() bool { return thisRef.state.CanRedo })
+	driver.Settle()
+	if thisRef.redo.Disabled() {
+		t.Fatal("Redo disabled with something to make again")
+	}
 	click(driver, thisRef.redo)
 	driver.Wait(func() bool {
 		return !thisRef.state.CanRedo && thisRef.state.Display == before.Display && thisRef.state.Settings == before.Settings
@@ -949,10 +955,10 @@ func TestLegacyKeys(t *testing.T) {
 // at once and is kept in the program's own file, read at the next start.
 func TestSettingsLightOrDark(t *testing.T) {
 	driver, thisRef := startAs(t, false, calcapi.ModeSimple, nil)
-	driver.App.Do(func() { driver.App.SetTheme(themeOf("light")) }) // as run() starts
 	thisRef.themePath = filepath.Join(t.TempDir(), "office-calculator", themeFileName)
-	if readTheme(thisRef.themePath) != "light" {
-		t.Fatalf("no file: %q, not light", readTheme(thisRef.themePath))
+	driver.App.Do(func() { owntheme.Apply(driver.App, thisRef.themePath) }) // as run() starts
+	if owntheme.Read(thisRef.themePath) != owntheme.Light {
+		t.Fatalf("no file: %q, not light", owntheme.Read(thisRef.themePath))
 	}
 	click(driver, thisRef.settings)
 	driver.Wait(func() bool { return thisRef.themes != nil && strings.Contains(driver.Screen(), "Appearance") })
@@ -969,11 +975,11 @@ func TestSettingsLightOrDark(t *testing.T) {
 	}
 	thisRef.themes.Focus()
 	driver.Press("down", "space")
-	driver.Wait(func() bool { return readTheme(thisRef.themePath) == "dark" })
+	driver.Wait(func() bool { return owntheme.Read(thisRef.themePath) == owntheme.Dark })
 	if driver.App.Theme().Background != ui.DarkTheme().Background {
 		t.Errorf("Dark picked, the screen not drawn dark")
 	}
-	// the open dialog too, its blank cells as well (R303's workaround)
+	// the open dialog too, its blank cells as well
 	driver.Settle()
 	if after := driver.Cell(blank.X, blank.Y); after.Style.Background == light.Style.Background {
 		t.Errorf("a blank cell of the dialog kept the light surface: %+v", after)
@@ -984,14 +990,14 @@ func TestSettingsLightOrDark(t *testing.T) {
 		t.Errorf("the theme file: %s", data)
 	}
 	os.WriteFile(thisRef.themePath, []byte(`{"theme":"terminal"}`), 0o600)
-	if readTheme(thisRef.themePath) != "light" {
+	if owntheme.Read(thisRef.themePath) != owntheme.Light {
 		t.Errorf("a theme not offered is not light")
 	}
 }
 
 // TestRowActionUnderTheTable: a table whose rows have an action (Currency's
 // rates set by hand) has the window's button under it, greyed while no
-// row is selected (R298: no reader to check it), and Delete on the
+// row is selected, and Delete on the
 // selected row; no hint line, and
 // Enter on a row does nothing (the window's has neither).
 func TestRowActionUnderTheTable(t *testing.T) {
@@ -1019,6 +1025,9 @@ func TestRowActionUnderTheTable(t *testing.T) {
 	}
 	section.table.SetSelected(0)
 	section.greyRemove()
+	if section.remove.Disabled() {
+		t.Fatal("the row's button is greyed with the row selected")
+	}
 	section.table.Focus()
 	driver.Press("enter")
 	driver.Settle()
@@ -1026,5 +1035,5 @@ func TestRowActionUnderTheTable(t *testing.T) {
 		t.Fatal("Enter on a row removed it")
 	}
 	click(driver, section.remove)
-	driver.Wait(func() bool { return len(section.data.Rows) == 0 })
+	driver.Wait(func() bool { return len(section.data.Rows) == 0 && section.remove.Disabled() })
 }

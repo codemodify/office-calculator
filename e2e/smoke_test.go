@@ -244,6 +244,11 @@ func TestSmoke(t *testing.T) {
 			t.Fatalf("a theme other than Light and Dark:\n%s", tui.text())
 		}
 		tui.save("settings")
+		// a blank cell of the dialog (right of "Dark") and the screen's
+		// last cell, light now: both dark once the new frame is drawn
+		// whole, the open dialog's ground too (goframework's FillSurface)
+		column, row, _ := tui.where("Dark")
+		blank, last := tui.screen.Cell(column+15, row), tui.screen.Cell(119, 35)
 		tui.click(t, "Dark")
 		file := filepath.Join(places.Config, "office-calculator", "office-calculator-tui-theme.json")
 		deadline := time.Now().Add(smokeWait)
@@ -253,6 +258,11 @@ func TestSmoke(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
+		tui.waitUntil(t, "the dialog and the screen dark", smokeWait, func(screen string) bool {
+			return strings.Contains(screen, "(•) Dark") &&
+				tui.screen.Cell(column+15, row).Style.Background != blank.Style.Background &&
+				tui.screen.Cell(119, 35).Style.Background != last.Style.Background
+		})
 		tui.save("dark")
 		tui.send(t, keyEscape)
 	})

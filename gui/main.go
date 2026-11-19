@@ -24,6 +24,7 @@ import (
 	_ "goframework.io/desktop-ui-platform-all"
 	_ "goframework.io/desktop-ui-themes-all" // every look the person may have chosen (look.json, Settings › Appearance)
 	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/terminal"
 )
 
@@ -38,6 +39,7 @@ type flags struct {
 }
 
 func main() {
+	style.UseToolIcons() // its bars, menus and buttons draw the toolkit's tool icons
 	width := 0
 	if size, err := terminal.SizeOf(os.Stdout); err == nil {
 		width = size.Columns

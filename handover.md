@@ -794,3 +794,4 @@ comment, the readme and this handover name the folders. No migration.
 ## 2026-11-20: R236
 - e2e drives the TUI through `apptest/terminal` with `In(t)` per step (R236, R343; 175d9b3); tty_test.go gone. pretry.py office-calculator PASS (the VM part on a second run: once "wider: not within 10 s" on show tape, not reproduced).
 - R211: no destructive question in the calculator.
+- Flake seen once (2026-11-20), no cause found: "wider: not within 10 s" on the first show tape. The step now waits 20 s and, failing, says the window's size, the button's and the page's state; two gate runs PASS. If it repeats, file it with those.

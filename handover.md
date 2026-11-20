@@ -790,3 +790,7 @@ comment, the readme and this handover name the folders. No migration.
 ## 2026-11-16: Office XP is the default look (goframework R290)
 - The owner found the office apps' look unimpressive and chose Office XP (2001), with an original full-colour icon set used only with it. goframework's new pack `officexp` (desktop-ui-themes-officexp 564cfd3, Luna's controls and caption with Office XP's command bars, menus, tabs, combos and icons) is the light default: office-shared ui/look/light `LightPack` (fc1381f) for documents, sheets and present; the calculator's `lightPack` (1908e33). A theme the person picked in Settings › Appearance still wins. The ribbon reads as a menu bar over a docked command bar; its File button stays the accent fill (drawn here, not by the look).
 - The smoke drivers expect Office XP in Settings › Appearance; the four pre-try gates pass (2026-11-16).
+
+## 2026-11-20: R236
+- e2e drives the TUI through `apptest/terminal` with `In(t)` per step (R236, R343; 175d9b3); tty_test.go gone. pretry.py office-calculator PASS (the VM part on a second run: once "wider: not within 10 s" on show tape, not reproduced).
+- R211: no destructive question in the calculator.

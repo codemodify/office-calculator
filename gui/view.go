@@ -509,10 +509,10 @@ func (thisRef *view) show(state calcapi.State) {
 	// it changes (the display's lines too: an error, a tab's readouts)
 	if fitted := fmt.Sprint(thisRef.built, state.Settings.Advanced, len(state.Readouts), state.Error != "", len(state.Indicators) > 0); fitted != thisRef.fitted {
 		thisRef.fitted = fitted
-		// at once, not posted: everything it depends on is set above, and
-		// a function posted from a posted one waited for the next X11
-		// event (the window grew a step late under X11)
-		thisRef.refit()
+		// posted, once this turn's changes are in: a function posted from
+		// a posted one runs in the same turn (goframework R264; it waited
+		// for the next X11 event before)
+		thisRef.refitSoon()
 	}
 	thisRef.disabled = map[string]bool{}
 	for _, id := range state.Disabled {

@@ -276,6 +276,24 @@ def smoke(s):
         tui.key("x", mods=["alt"])
         s.wait("the terminal UI ended", lambda: not tui.alive() or not tui.windows(), timeout=10)
         page.wait("two UIs", "document.querySelector('#status')?.textContent.includes('2 UIs')")
+    with s.step("GUI: the advanced tabs under the keys, turned over, in Breeze light (R263; Office XP's in the advanced shot)"):
+        gui.press("Settings")
+        s.wait("a second window", lambda: len(gui.windows()) == 2)
+        picked = gui.find("Breeze (Plasma 6), 2024, Light")
+        s.check(picked, "Breeze (Plasma 6) light in the list", [t for t in gui.texts()][:40])
+        gui.press(picked[0]["name"])
+        s.wait("Breeze kept", lambda: "breeze6" in theme.read_text(), timeout=8, seen=lambda: theme.read_text())
+        for w in gui.windows()[1:]:
+            s.session.msg(f"[con_id={w['id']}] kill")
+        s.wait("one window", lambda: len(gui.windows()) == 1)
+        gui.press("advanced")
+        page.wait("advanced", "!document.querySelector('#tabs').hidden")
+        tabs, equals = gui.find("Tabs"), gui.find("Work it out")
+        s.check(tabs and equals and tabs[0]["box"][1] > equals[0]["box"][1], "the tabs under the keys",
+                f"tabs {tabs[0]['box'] if tabs else None}, = {equals[0]['box'] if equals else None}")
+        gui.shot("advanced-breeze", may_grow=True)
+        gui.press("advanced")
+        page.wait("basic again", "document.querySelector('#tabs').hidden")
     with s.step("GUI: closing the window ends it, the daemon serves on"):
         s.session.msg(f"[pid={gui.pid}] kill")
         s.wait("the GUI ended", lambda: not gui.alive(), timeout=10)

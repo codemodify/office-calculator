@@ -147,6 +147,9 @@ func (thisRef *view) build() widget.Component {
 	thisRef.tabs = widgets.NewTabBar()
 	thisRef.tabs.SetAccessibleName("Tabs")
 	thisRef.tabs.SetFocusOnClick(false) // the keyboard stays with the keypad
+	// under the keys (the owner, 2026-11-15): the look's tabs turned over,
+	// their faces toward the keys above them (goframework R263)
+	thisRef.tabs.Edge = widgets.TabEdgeBottom
 	thisRef.tabs.OnSelect = func(index int) {
 		if index >= 0 && index < len(thisRef.modes) {
 			thisRef.switchTo(thisRef.modes[index].ID)

@@ -107,7 +107,12 @@ def smoke(s):
     # one it has then
     if gui is not None:
         gui.press("show tape")
-        s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100)
+        # seen once on a busy machine (2026-11-20): the window not wider
+        # within 10 s; what the button and the page said is kept to tell a
+        # press lost from a window not grown
+        s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100, timeout=20,
+               seen=lambda: {"size": gui.size(), "first": gui.first, "button": [n["states"] for n in gui.find("show tape")],
+                             "page": page.eval("document.querySelector('#show-tape')?.getAttribute('aria-pressed')") if page else None})
         time.sleep(1)  # the title bar laid out again at the new width before the second press
         gui.press("show tape")
         s.wait("narrow again", lambda: gui.size()[0] < gui.first[0] + 100)

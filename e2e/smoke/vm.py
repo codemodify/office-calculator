@@ -99,22 +99,14 @@ def smoke(s):
     with s.step("GUI: the window opens at the basic calculator's size", critical=True):
         gui = s.gui("gui", "office-calculator-gui", home=me)
         sway_frame(s, gui, "mapped (settled)")
-        # under sway the frame turns the toolkit's once the window is first
-        # active (goframework R266) and the calculator fits itself to it a
-        # few pixels larger; since 2026-11-17 that comes after pretry's
-        # settle (337x517 -> 347x524, the GUI unchanged): the first size is
-        # the one it has once focused and steady again
+        # the window maps with its own frame and keeps it: focused, it is
+        # the size it mapped at (goframework R266, desktop-ui-platform-wayland
+        # bf8eed5: under sway it mapped frameless and grew by the toolkit's
+        # frame a moment later, 337x517 -> 347x524)
         gui.focus()
-        settled = gui.first
-        try:
-            s.wait("the frame turned", lambda: gui.size() != settled, timeout=3)
-        except Exception:
-            pass
-        time.sleep(0.5)
+        time.sleep(1.5)
         sway_frame(s, gui, "focused")
-        if gui.size() != gui.first:
-            s.note(f"gui: {gui.first[0]}x{gui.first[1]} settled, {gui.size()[0]}x{gui.size()[1]} once focused (R266)")
-            gui.first = gui.size()
+        s.check(gui.size() == gui.first, "the size it mapped at, focused (one frame from the map, R266)", f"{gui.first} -> {gui.size()}")
         w, h = gui.first
         s.check(w < 760 and h < 700, "the basic calculator is snug", f"{w}x{h}")
         gui.dump("main")
@@ -158,30 +150,24 @@ def smoke(s):
     # and hidden once first, the size the steps below come back to is the
     # one it has then
     if gui is not None:
-        gui.press("show tape")
-        time.sleep(0.3)
-        sway_frame(s, gui, "first toggle +0.3 s")
-        # seen once on a busy machine (2026-11-20): the window not wider
-        # within 10 s; what the button and the page said is kept to tell a
-        # press lost from a window not grown
-        try:
-            s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100, timeout=20,
-                   seen=lambda: {"size": gui.size(), "first": gui.first, "button": [n["states"] for n in gui.find("show tape")],
-                                 "page": page.eval("document.querySelector('#show-tape')?.getAttribute('aria-pressed')") if page else None})
-        finally:
-            sway_frame(s, gui, "first toggle, done waiting")
-            frame_record(s, "sway", "the GUI's log", lines=decoration_lines(gui.program))
-        time.sleep(1)  # the title bar laid out again at the new width before the second press
-        gui.press("show tape")
-        s.wait("narrow again", lambda: gui.size()[0] < gui.first[0] + 100)
-        time.sleep(1)
-    if gui is not None and gui.size() != gui.first:
-        s.note(f"gui: {gui.first[0]}x{gui.first[1]} at first, {gui.size()[0]}x{gui.size()[1]} once its frame settled")
-        gui.first = gui.size()
+        # no tape shown and hidden first to settle the size: it is the one
+        # the window mapped at (R266)
+        s.check(gui.size() == gui.first, "the size the later steps come back to is the mapped one", f"{gui.first} -> {gui.size()}")
     with s.step("GUI: show tape widens the window within the screen, the height and the top left kept"):
         origin = tuple(gui.window()["frame"][:2])
         gui.press("show tape")
-        s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100)
+        time.sleep(0.3)
+        sway_frame(s, gui, "first toggle +0.3 s")
+        try:
+            # 10 s: a frame held for a frame callback sway withholds from a
+            # window under another one no longer waits for the next event
+            # (goframework R357, desktop-ui-platform-wayland 5f8ee0c)
+            s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100, timeout=10,
+                   seen=lambda: {"size": gui.size(), "first": gui.first, "button": [n["states"] for n in gui.find("show tape")]})
+        finally:
+            sway_frame(s, gui, "first toggle, done waiting")
+            frame_record(s, "sway", "the GUI's log", lines=decoration_lines(gui.program))
+        s.check(not decoration_lines(gui.program), "no decoration warning in the GUI's log (R266: it had \"asked client decorations, got server\")", decoration_lines(gui.program))
         s.check(gui.size()[1] == gui.first[1], "the height kept", f"{gui.first} -> {gui.size()}")
         s.check(tuple(gui.window()["frame"][:2]) == origin, "the top left kept (it grows to the right)", f"{origin} -> {gui.window()['frame'][:2]}")
         page.wait("the page's toggle follows", "document.querySelector('#show-tape')?.getAttribute('aria-pressed') === 'true'")
@@ -389,9 +375,12 @@ def kwin_frames(s, page):
                     continue
                 seen += 1
                 frame_record(s, where, "mapped", frame=w["frame"], client=w["client"], active=w["active"])
+                at_map = w["frame"]
                 time.sleep(1.5)
                 w = kwin.window(pid=program.proc.pid) or w
                 frame_record(s, where, "settled", frame=w["frame"], client=w["client"], active=w["active"])
+                mapped = w["frame"]
+                s.check(mapped[2:] == at_map[2:], f"{where}: settled at the size it mapped at (R266)", f"{at_map} -> {mapped}")
                 before = w["frame"]
                 for state in ("on", "off"):
                     page.click("#show-tape")
@@ -406,6 +395,8 @@ def kwin_frames(s, page):
                     frame_record(s, where, f"after the tape {state} (toggle {1 if state == 'on' else 2})", frame=w["frame"], client=w["client"])
                     before = w["frame"]
                 frame_record(s, where, "the GUI's log", lines=decoration_lines(program))
+                s.check(w["frame"][2:] == mapped[2:], f"{where}: the tape off gives the mapped size back, one frame throughout (R266)", f"{mapped} -> {w['frame']}")
+                s.check(not decoration_lines(program), f"{where}: no decoration warning in the GUI's log", decoration_lines(program))
             finally:
                 program.stop()
     finally:

@@ -45,7 +45,7 @@ type view struct {
 	head     *widgets.HeaderBar
 	showTape *widgets.IconButton
 	advanced *widgets.IconButton
-	grouping *widgets.Button
+	grouping *widgets.ToolButton
 	undo     *widgets.IconButton
 	redo     *widgets.IconButton
 	settings *widgets.IconButton
@@ -272,18 +272,20 @@ func (thisRef *view) titleBar() *widgets.HeaderBar {
 	return widgets.NewHeaderBar(nil, nil, []widget.Component{end})
 }
 
-// toggle is a title bar's toggle button: a push button lit while on
-// (drawn pressed in a pack that has no on state for one), said to be a
-// toggle to a screen reader, leaving the keyboard where it is. A click
-// asks the daemon; the state that comes back lights it (setChecked). Not
-// the flatter tool face: most packs draw a tool button that is on as one
-// that is off (goframework ledger R225).
-func toggle(label, tip string, changed func(on bool)) *widgets.Button {
-	made := widgets.NewButton(label, nil)
+// toggle is a title bar's toggle in words: a tool button, drawn pressed
+// while on in every pack (goframework R225), sized as the caption's
+// controls in a merged caption and at least a push button's width under
+// the desktop's frame (R353), said to be a toggle to a screen reader,
+// leaving the keyboard where it is. A click asks the daemon; the state that
+// comes back lights it (setTool).
+func toggle(label, tip string, changed func(on bool)) *widgets.ToolButton {
+	made := widgets.NewToolButton(label, style.IconNone, nil)
 	made.Toggle, made.Tip = true, tip
 	made.SetAccessibleName(label)
 	made.SetWantsFocus(false)
-	made.OnClick = func() { changed(!made.Checked) }
+	// a toggle tool button turns itself over before OnClick: the state
+	// asked for is the one it shows now (the daemon's answer confirms it)
+	made.OnClick = func() { changed(made.Checked) }
 	return made
 }
 
@@ -302,6 +304,14 @@ func iconToggle(icon style.ToolIcon, name, tip string, changed func(on bool)) *w
 
 // setChecked lights a toggle, or not, as the daemon says.
 func setChecked(button *widgets.Button, on bool) {
+	if button.Checked != on {
+		button.Checked = on
+		button.Invalidate()
+	}
+}
+
+// setTool lights a tool button's toggle, or not, as the daemon says.
+func setTool(button *widgets.ToolButton, on bool) {
 	if button.Checked != on {
 		button.Checked = on
 		button.Invalidate()
@@ -520,7 +530,7 @@ func (thisRef *view) show(state calcapi.State) {
 		thisRef.tape.EnsureVisible(thisRef.tape.Selected)
 	}
 	thisRef.tape.Invalidate()
-	setChecked(thisRef.grouping, state.Settings.Grouping)
+	setTool(thisRef.grouping, state.Settings.Grouping)
 	if thisRef.undo.Enabled() != state.CanUndo {
 		thisRef.undo.SetEnabled(state.CanUndo)
 	}

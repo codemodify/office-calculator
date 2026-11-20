@@ -172,11 +172,18 @@ def smoke(s):
         page.key("Escape")
         page.type("1234567")
         page.wait("grouped", "document.querySelector('#display')?.textContent === '1,234,567'")
+        def on():
+            found = gui.find("1k sep")
+            return bool(found) and ("checked" in found[0]["states"] or "pressed" in found[0]["states"])
+        s.check(on(), "1k sep on at first, a toggle said to be on (a tool button, goframework R225)", gui.find("1k sep"))
         gui.press("1k sep")
         page.wait("not grouped", "document.querySelector('#display')?.textContent === '1234567'")
+        s.wait("1k sep said to be off", lambda: not on(), timeout=5, seen=lambda: gui.find("1k sep"))
         gui.shot("no-separators")
         gui.press("1k sep")
         page.wait("grouped again", "document.querySelector('#display')?.textContent === '1,234,567'")
+        s.wait("1k sep said to be on again", on, timeout=5, seen=lambda: gui.find("1k sep"))
+        gui.shot("separators-again")
     with s.step("web: the page's 1k sep, Undo and Redo"):
         page.press("#grouping")
         page.wait("not grouped", "document.querySelector('#display')?.textContent === '1234567' && document.querySelector('#grouping').getAttribute('aria-pressed') === 'false'")

@@ -11,9 +11,59 @@ Run it with the rest of the gate:
     python3 ~/go/src/goframework.io/tools/pretry.py office-calculator
 """
 
+import json
+import tempfile
 import time
+from pathlib import Path
 
 PAGE = "http://127.0.0.1:50111/"
+
+
+# ---- the window's frame, logged for the framework (goframework R266) ----------
+# The calculator's window has mapped with the desktop's frame and turned the
+# toolkit's at its first toggle under sway; a plain window keeps its frame
+# (desk TestTheFrameAWindowMapsWithIsKept). What the frame is, as the
+# compositor tells it, when the window maps and after its first toggle,
+# under sway and KWin, goes to out/r266-frames.jsonl.
+
+def frame_record(s, where, what, **fields):
+    record = dict({"where": where, "what": what, "t": round(time.time(), 2)}, **fields)
+    with open(s.out / "r266-frames.jsonl", "a") as log:
+        log.write(json.dumps(record) + "\n")
+    s.note(f"R266 {where}: {what}: " + json.dumps(fields)[:300])
+
+
+def sway_frame(s, gui, what):
+    """The GUI's window as sway has it: its border (normal: sway's frame;
+    csd: the program's own), the frame, the client's rectangle in it, the
+    title's, the size the program asked for."""
+    node = None
+
+    def walk(n):
+        nonlocal node
+        if n.get("pid") == gui.pid and n.get("type") in ("con", "floating_con") and node is None:
+            node = n
+        for child in n.get("nodes", []) + n.get("floating_nodes", []):
+            walk(child)
+    try:
+        walk(json.loads(s.session.msg("-t", "get_tree", "-r").stdout or "{}"))
+    except Exception as error:  # the log is for the framework; the gate goes on
+        frame_record(s, "sway", what, error=str(error))
+        return
+    if node is None:
+        frame_record(s, "sway", what, error="no window")
+        return
+    frame_record(s, "sway", what, border=node.get("border"), shell=node.get("shell"), rect=node.get("rect"),
+                 window_rect=node.get("window_rect"), deco_rect=node.get("deco_rect"), geometry=node.get("geometry"),
+                 focused=node.get("focused"))
+
+
+def decoration_lines(program):
+    """The GUI's own words about its frame, from its log."""
+    try:
+        return [line for line in program.output().splitlines() if "decoration" in line.lower()][-6:]
+    except OSError:
+        return []
 
 
 def text(page, selector):
@@ -48,6 +98,7 @@ def smoke(s):
         page.shot("main")
     with s.step("GUI: the window opens at the basic calculator's size", critical=True):
         gui = s.gui("gui", "office-calculator-gui", home=me)
+        sway_frame(s, gui, "mapped (settled)")
         # under sway the frame turns the toolkit's once the window is first
         # active (goframework R266) and the calculator fits itself to it a
         # few pixels larger; since 2026-11-17 that comes after pretry's
@@ -60,6 +111,7 @@ def smoke(s):
         except Exception:
             pass
         time.sleep(0.5)
+        sway_frame(s, gui, "focused")
         if gui.size() != gui.first:
             s.note(f"gui: {gui.first[0]}x{gui.first[1]} settled, {gui.size()[0]}x{gui.size()[1]} once focused (R266)")
             gui.first = gui.size()
@@ -107,12 +159,18 @@ def smoke(s):
     # one it has then
     if gui is not None:
         gui.press("show tape")
+        time.sleep(0.3)
+        sway_frame(s, gui, "first toggle +0.3 s")
         # seen once on a busy machine (2026-11-20): the window not wider
         # within 10 s; what the button and the page said is kept to tell a
         # press lost from a window not grown
-        s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100, timeout=20,
-               seen=lambda: {"size": gui.size(), "first": gui.first, "button": [n["states"] for n in gui.find("show tape")],
-                             "page": page.eval("document.querySelector('#show-tape')?.getAttribute('aria-pressed')") if page else None})
+        try:
+            s.wait("wider", lambda: gui.size()[0] > gui.first[0] + 100, timeout=20,
+                   seen=lambda: {"size": gui.size(), "first": gui.first, "button": [n["states"] for n in gui.find("show tape")],
+                                 "page": page.eval("document.querySelector('#show-tape')?.getAttribute('aria-pressed')") if page else None})
+        finally:
+            sway_frame(s, gui, "first toggle, done waiting")
+            frame_record(s, "sway", "the GUI's log", lines=decoration_lines(gui.program))
         time.sleep(1)  # the title bar laid out again at the new width before the second press
         gui.press("show tape")
         s.wait("narrow again", lambda: gui.size()[0] < gui.first[0] + 100)
@@ -301,5 +359,55 @@ def smoke(s):
         page.key("Escape")
         page.type("2+2")
         page.wait("4", "document.querySelector('#display')?.textContent === '4'")
+    with s.step("R266: the frame under KWin (Wayland, X11) when the window maps and after its first toggle, logged for the framework"):
+        kwin_frames(s, page)
     with s.step("web: no console error or uncaught exception all along"):
         page.check_errors()
+
+
+def kwin_frames(s, page):
+    """A nested KWin in desk (desktop-e2e-rig's, Breeze's frame as on
+    Plasma): the GUI on its Wayland and on its X11 in turn, a fresh home's
+    (the default look), joined to this run's daemon; its window as KWin
+    tells it when it maps, settled, after the page turns the tape on (the
+    first toggle) and off."""
+    kwin = s.rig.KWin(Path(tempfile.mkdtemp(prefix="gfk-", dir="/tmp")))
+    seen = 0
+    try:
+        for backend in ("wayland", "x11"):
+            home = s.home(f"kwin-{backend}")
+            env = {"WAYLAND_DISPLAY": str(kwin.runtime / kwin.wayland), "DISPLAY": kwin.x11, "XDG_CURRENT_DESKTOP": "KDE",
+                   "GOFRAMEWORK_DESKTOP_UI_BACKEND": backend, "GOFRAMEWORK_DESKTOP_UI_TRAY": "off", "GOFRAMEWORK_DESKTOP_UI_ANIMATIONS": "0"}
+            if kwin.xauthority:
+                env["XAUTHORITY"] = kwin.xauthority
+            program = s.program(f"gui-kwin-{backend}", "office-calculator-gui", home=home, env=env)
+            try:
+                w = kwin.window(pid=program.proc.pid, wait=20)
+                where = f"kwin/{backend}"
+                if w is None:
+                    frame_record(s, where, "no window", lines=decoration_lines(program))
+                    continue
+                seen += 1
+                frame_record(s, where, "mapped", frame=w["frame"], client=w["client"], active=w["active"])
+                time.sleep(1.5)
+                w = kwin.window(pid=program.proc.pid) or w
+                frame_record(s, where, "settled", frame=w["frame"], client=w["client"], active=w["active"])
+                before = w["frame"]
+                for state in ("on", "off"):
+                    page.click("#show-tape")
+                    deadline = time.time() + 10
+                    while time.time() < deadline:
+                        w = kwin.window(pid=program.proc.pid) or w
+                        if w["frame"] != before:
+                            break
+                        time.sleep(0.3)
+                    time.sleep(0.5)
+                    w = kwin.window(pid=program.proc.pid) or w
+                    frame_record(s, where, f"after the tape {state} (toggle {1 if state == 'on' else 2})", frame=w["frame"], client=w["client"])
+                    before = w["frame"]
+                frame_record(s, where, "the GUI's log", lines=decoration_lines(program))
+            finally:
+                program.stop()
+    finally:
+        kwin.stop()
+    s.check(seen > 0, "KWin showed the GUI's window (the log in r266-frames.jsonl)")

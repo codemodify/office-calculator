@@ -36,6 +36,33 @@ def terminal(s, program, home, args=()):
     return {"pid": pid, **w}
 
 
+def owned_dialog(s, gui, dialog, what):
+    """The owned dialog window wears its owner's frame (goframework R370,
+    the owner's answer "Owner's frame"): one caption, the toolkit's, as its
+    owner's (the frame round the client the same as the main window's), a
+    close button alone, no system menu (Windows' own caption's)."""
+    main = gui.window()
+
+    def insets(w):
+        fx, fy, fw, fh = w["frame"]
+        cx, cy, cw, ch = w["client"]
+        return (cx - fx, cy - fy, fx + fw - cx - cw, fy + fh - cy - ch)
+    s.check(insets(dialog) == insets(main), f"{what}: the owner's frame (the frame round the client as the main window's)",
+            f"dialog {insets(dialog)}, main {insets(main)}")
+    nodes = gui.tree()
+    roots = [n for n in nodes if len(n["path"]) == 1 and n["name"] == dialog["caption"]]
+    s.check(roots, f"{what}: its window in the accessibility tree", [n["name"] for n in nodes if len(n["path"]) == 1])
+    if not roots:
+        return
+    mine = [n for n in nodes if n["path"][0] == roots[0]["path"][0]]
+    names = [(n["role"], n["name"]) for n in mine]
+    s.check(not [n for n in mine if n["role"] in ("menubar", "menu", "menuitem") and n["name"].startswith("System")],
+            f"{what}: no system menu", [x for x in names if x[0] in ("menubar", "menu", "menuitem")])
+    s.check(not [n for n in mine if n["role"] == "button" and n["name"] in ("Minimize", "Maximize", "Restore")],
+            f"{what}: no minimize or maximize", names[:30])
+    s.check(len([n for n in mine if n["role"] == "titlebar"]) <= 1, f"{what}: one caption", names[:30])
+
+
 def smoke(s):
     me = s.home("me")
     gui = None
@@ -55,6 +82,24 @@ def smoke(s):
         gui.key("Return")
         s.wait("46 in the window", lambda: any("46" in t for t in gui.texts()), timeout=10, seen=lambda: gui.texts()[:30])
         gui.shot("sum")
+
+    with s.step("GUI: Settings opens a window of its own in the calculator's frame (R370: one caption, close alone, no system menu)", timeout=60):
+        main = gui.window()
+        gui.press("Settings")
+        dialog = s.wait("the Settings window", lambda: [w for w in gui.windows() if w["id"] != main["id"]], timeout=15,
+                        seen=lambda: [w["caption"] for w in gui.windows()])[0]
+        time.sleep(1)  # its frame drawn
+        gui.shot("settings", window="all")
+        owned_dialog(s, gui, dialog, "Settings")
+        gui.key("Escape", window=dialog)
+        time.sleep(2)
+        if len(gui.windows()) > 1:  # Escape not taken: its own Close button
+            nodes = gui.tree()
+            at = [n["path"][0] for n in nodes if len(n["path"]) == 1 and n["name"] == dialog["caption"]]
+            close = [n for n in nodes if at and n["path"][0] == at[0] and n["role"] == "button" and n["name"] == "Close"]
+            if close:
+                gui.act(close[-1])
+        s.wait("Settings closed", lambda: len(gui.windows()) == 1, timeout=10, seen=lambda: [w["caption"] for w in gui.windows()])
 
     with s.step("TUI: the terminal UI opens in Windows' terminal (Windows Terminal, the default)", timeout=90):
         tui = terminal(s, "office-calculator-tui", me)

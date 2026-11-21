@@ -821,3 +821,8 @@ comment, the readme and this handover name the folders. No migration.
 
 ## 2026-11-20: the owner's answers (the icons)
 - the app icon (the owner asked for proposals, 2026-11-20): drawn for review, not shipped, in the session scratchpad's office-icons/ (contact.png; a white mark of desktop-ui's refined-hand tool icons on a rounded tile of the app's colour, the suite's appicon style; two candidates per app, src/main.go the generator); the owner picks.
+
+## 2026-11-21: goframework R370 (a dialog wears its owner's frame) checked
+- Settings (gui/settings.go, OpenDialogWindow) now has a caption: the owner's (the calculator's) frame, Office XP's, on every OS; before, under sway, it had none. On w11 a close button alone, no system menu. The w11 smoke has a step for it (`owned_dialog`: the frame round the client as the main window's, no system menu bar or item, no minimize or maximize, one title bar; shots gui-settings-1, -2). Under sway its caption shows maximize and close.
+- Seen, not new: in Settings › Appearance under sway the "Use the shared theme (Classic 95 Light)" button is cut at its right edge, the same before R370 (the framework's Appearance page in a 560-wide window; on w11 it fits).
+- Checked: pre-try gate, desk and w11 (r370-gate) PASS; the w11 step (calc-w11-r370b) PASS.

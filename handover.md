@@ -826,3 +826,8 @@ comment, the readme and this handover name the folders. No migration.
 - Settings (gui/settings.go, OpenDialogWindow) now has a caption: the owner's (the calculator's) frame, Office XP's, on every OS; before, under sway, it had none. On w11 a close button alone, no system menu. The w11 smoke has a step for it (`owned_dialog`: the frame round the client as the main window's, no system menu bar or item, no minimize or maximize, one title bar; shots gui-settings-1, -2). Under sway its caption shows maximize and close.
 - Seen, not new: in Settings › Appearance under sway the "Use the shared theme (Classic 95 Light)" button is cut at its right edge, the same before R370 (the framework's Appearance page in a 560-wide window; on w11 it fits).
 - Checked: pre-try gate, desk and w11 (r370-gate) PASS; the w11 step (calc-w11-r370b) PASS.
+
+## 2026-11-21: goframework R374 and R375 checked (Settings)
+- R374 (desktop-ui-widgets f862547): the Appearance page's top row wraps; under sway at 560 wide "Use the shared theme (Classic 95 Light)" goes onto a line of its own, whole (it was squeezed beside the filter, its words cut); on w11 it fits beside the filter. R375 (desktop-ui 5061bf9): the dialog's caption has close alone under sway too (it had maximize).
+- The desk gate checks both through AT-SPI in "GUI: Settings opens a window of its own": no Maximize, Minimize or Restore among the Settings window's buttons; the shared theme's button below the filter and within the page (its box alone cannot tell it was squeezed: before R374 it lay within the page too).
+- Checked: pre-try gate, desk and w11 (calc-r374b) PASS; shots vm/gui-settings-2, w11/gui-settings-2.

@@ -258,6 +258,25 @@ def smoke(s):
         s.wait("a second window", lambda: len(gui.windows()) == 2)
         gui.dump("settings")
         gui.shot("settings", window="all")
+        # the dialog's caption is its owner's frame, close alone (goframework
+        # R370, R375); the shared theme's button whole on a line of its own
+        # (R374: it was squeezed beside the theme filter, its words cut)
+        nodes = gui.tree()
+        at = [n["path"][0] for n in nodes if len(n["path"]) == 1 and n["name"] == "office-calculator settings"]
+        s.check(at, "the Settings window on the accessibility bus", [n["name"] for n in nodes if len(n["path"]) == 1])
+        if at:
+            mine = [n for n in nodes if n["path"][0] == at[0]]
+            caption = [n["name"] for n in mine if n["role"] == "push button" or n["role"] == "button"]
+            s.check(not [c for c in caption if c in ("Maximize", "Minimize", "Restore")], "close alone in the dialog's caption (R375)", caption)
+            shared = [n for n in mine if n["name"].startswith("Use the shared theme")]
+            show = [n for n in mine if n["role"] == "combo box" and n["name"] == "Show"]
+            pane = [n for n in mine if len(n["path"]) == 2 and n["role"] == "panel"]
+            if shared and show and pane:
+                b, f, p = shared[0]["box"], show[0]["box"], pane[0]["box"]
+                s.check(b[1] >= f[1] + f[3] and b[0] + b[2] <= p[0] + p[2],
+                        "the shared theme's button on its own line, within the page (R374)", f"button {b}, filter {f}, page {p}")
+            else:
+                s.check(False, "the shared theme's button, the filter and the page found", [(n["role"], n["name"][:30]) for n in mine][:30])
     with s.step("GUI: Settings › Appearance picks a theme, kept in the calculator's own file"):
         theme = me.folder / ".config" / "office-calculator" / "office-calculator-gui-theme.json"
         s.check(not theme.exists(), "no theme file before a pick")

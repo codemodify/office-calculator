@@ -224,6 +224,10 @@ ready to try, run the full gate:**
 VM smoke; screenshots, report and verdict in ./pretry-<date>/; its
 docstring is the manual). The smoke is the app's regression test too:
 when a feature lands or a bug is fixed, add its step.
+The gate's default includes **w11** (2026-11-20; `--steps w11` alone):
+`e2e/smoke/w11.py` (smoke.json's "w11"): the daemon, the GUI (fits,
+12+34 makes 46; no destructive question to ask), the TUI in Windows
+Terminal, the page in Edge. PASS.
 
 - `e2e/smoke_test.go` (TestSmoke, host, no display): the four programs
   built as they ship (apptest.Build), fresh folders; the daemon, the web

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	hist "goframework.io/dsa-collections-history"
 	"maps"
 	"slices"
 
@@ -23,15 +24,14 @@ const maxUndo = 100
 // are the keystrokes of one field filled in: Undo takes back the number,
 // not its last digit (Backspace does that).
 //
-// The history is not kept between runs (goframework has no undo module:
-// ledger R214; this is the smallest one the calculator needs).
+// The history is not kept between runs. Its steps are goframework's
+// dsa-collections-history (R214): a step is the calculator as it was
+// before a change, a run of one entry's keystrokes one step (PushGrouped,
+// the step before the run's first kept: no Join), maxUndo of them.
 type history struct {
-	past, future []func() // the calculator as it was, newest last
-	// group is the entry or field the newest step is still taking ("" for
-	// none): a digit typed after a digit joins its step.
-	group string
+	steps hist.History[func()]
 	// was is the calculator's fingerprint after the last change, "" when
-	// not known (after Restore, SetRates).
+	// not known (after Restore, SetRates, an Undo or a Redo).
 	was string
 }
 
@@ -50,44 +50,38 @@ func (thisRef *Calculator) do(group string, change func()) {
 	if now == was {
 		return
 	}
-	h.future = nil
-	if group != "" && group == h.group && len(h.past) > 0 {
-		return // the entry goes on: its step is the one before its first digit
-	}
-	h.group = group
-	h.past = append(h.past, before)
-	if len(h.past) > maxUndo {
-		h.past = slices.Delete(h.past, 0, len(h.past)-maxUndo)
-	}
+	// an entry that goes on keeps the step before its first digit; the
+	// redo is forgotten either way
+	h.steps.Limit = maxUndo
+	h.steps.PushGrouped(group, before)
 }
 
 // CanUndo says Undo has a step to take back; CanRedo that Redo has one to
 // make again.
-func (thisRef *Calculator) CanUndo() bool { return len(thisRef.history.past) > 0 }
-func (thisRef *Calculator) CanRedo() bool { return len(thisRef.history.future) > 0 }
+func (thisRef *Calculator) CanUndo() bool { return thisRef.history.steps.CanUndo() }
+func (thisRef *Calculator) CanRedo() bool { return thisRef.history.steps.CanRedo() }
 
 // Undo takes back the last step: the calculator as it was before it, "Show
 // tape" and the rates fetched as they are. False when there is none.
 func (thisRef *Calculator) Undo() bool {
-	return thisRef.travel(&thisRef.history.past, &thisRef.history.future)
+	return thisRef.travel(thisRef.history.steps.Undo)
 }
 
 // Redo makes again the step Undo took back. False when there is none: a
 // change after an Undo forgets what Redo would have made again.
 func (thisRef *Calculator) Redo() bool {
-	return thisRef.travel(&thisRef.history.future, &thisRef.history.past)
+	return thisRef.travel(thisRef.history.steps.Redo)
 }
 
-func (thisRef *Calculator) travel(from, to *[]func()) bool {
-	h := &thisRef.history
-	if len(*from) == 0 {
+// travel takes the step Undo or Redo hands back, the calculator as it is
+// now kept in its place, and restores it.
+func (thisRef *Calculator) travel(take func(current func()) (func(), bool)) bool {
+	restore, ok := take(thisRef.snapshot())
+	if !ok {
 		return false
 	}
-	restore := (*from)[len(*from)-1]
-	*from = (*from)[:len(*from)-1]
-	*to = append(*to, thisRef.snapshot())
 	restore()
-	h.group, h.was = "", ""
+	thisRef.history.was = ""
 	return true
 }
 

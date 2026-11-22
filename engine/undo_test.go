@@ -219,16 +219,19 @@ func TestUndoWalksBackEveryTab(t *testing.T) {
 		c.forget()
 		modes := c.Modes()
 		states := []string{c.fingerprint()} // the calculator at each step, the newest last
+		// the history tells a step joined to the one before (an entry going
+		// on) through Join, which keeps the step before as nil would
+		joined := false
+		c.history.steps.Join = func(before, _ func()) func() { joined = true; return before }
 		for range 90 {
+			joined = false
+			was := c.fingerprint()
 			randomChange(c, modes, random)
 			now := c.fingerprint()
-			switch steps := len(c.history.past); {
-			case steps == len(states):
+			if now == was || joined {
+				states[len(states)-1] = now // nothing changed, or the entry went on
+			} else {
 				states = append(states, now)
-			case steps == len(states)-1:
-				states[len(states)-1] = now // the entry went on, or nothing changed
-			default:
-				t.Fatalf("seed %d: %d steps for %d states", seed, steps, len(states))
 			}
 		}
 		top := len(states) - 1

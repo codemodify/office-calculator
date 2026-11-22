@@ -275,3 +275,5 @@ python3 ~/go/src/goframework.io/tools/app-workspace.py .   # writes go.work (kep
 GOPROXY=off go test -race ./...                            # the engine, the TUI and GUI against the daemon's calculator, e2e
 GOPROXY=off go generate ./calcapi                          # after changing the API: the Go and TypeScript stubs
 ```
+
+The app's icon (the owner's pick, 2026-11-21) is in assets/icon at every size; `go generate ./gui` draws it again.

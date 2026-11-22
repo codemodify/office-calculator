@@ -77,6 +77,9 @@ def smoke(s):
         gui.dump("first")
     with s.step("GUI: its window fits the screen"):
         gui.shot("main")
+        # the whole screen: the taskbar shows the window's icon, the app's
+        # (the owner's pick, 2026-11-21)
+        gui.shot("screen-icon", window="screen")
     with s.step("GUI: 12+34 Return shows 46", timeout=60):
         gui.type("12+34", window=gui.window())
         gui.key("Return")

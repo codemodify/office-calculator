@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/codemodify/office-calculator/internal/appicon"
 	"slices"
 	"strconv"
 	"strings"
@@ -233,6 +234,8 @@ func (thisRef *view) attach() {
 	// no window menu button in the title bar (as comms-mail and
 	// comms-chat-lan; the owner, 2026-11-15)
 	thisRef.window.App().SetHideWindowMenu(true)
+	// the calculator's icon, the owner's pick (2026-11-21): Σ on slate
+	thisRef.window.App().SetIcon(appicon.Images()...)
 	thisRef.window.SetContent(content)
 	// a theme picked, a text scale changed: the keys' size follows
 	thisRef.window.App().OnLookChange(func() { thisRef.fitted = ""; thisRef.refitSoon() })

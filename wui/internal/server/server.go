@@ -31,6 +31,7 @@
 package server
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -140,8 +141,8 @@ func New(config Config) (server *Server, err error) {
 	mux.Handle("GET /fonts/", http.StripPrefix("/fonts/", webfonts.Handler(faces)))
 	mux.Handle("GET /fonts/fonts.css", webfonts.Stylesheet("/fonts/", faces))
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "image/svg+xml")
-		w.Write([]byte(favicon))
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(favicon)
 	})
 	mux.Handle("GET /clients", origins(proxy(target, config.Token, config.Log, config.Unreachable)))
 	mux.HandleFunc("GET /daemon", func(w http.ResponseWriter, _ *http.Request) {
@@ -202,5 +203,8 @@ func proxy(target *url.URL, token func() (string, error), log func(string, ...an
 	}
 }
 
-// favicon is a calculator's outline.
-const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="5" y="2" width="22" height="28" rx="4" fill="#2b5fb4"/><rect x="8" y="5" width="16" height="7" rx="1.5" fill="#e8eef9"/><g fill="#fff"><rect x="8" y="15" width="4" height="3" rx="1"/><rect x="14" y="15" width="4" height="3" rx="1"/><rect x="20" y="15" width="4" height="3" rx="1"/><rect x="8" y="20" width="4" height="3" rx="1"/><rect x="14" y="20" width="4" height="3" rx="1"/><rect x="20" y="20" width="4" height="8" rx="1"/><rect x="8" y="25" width="10" height="3" rx="1"/></g></svg>`
+// favicon is the calculator's icon, the owner's pick (2026-11-21), 64
+// pixels square: internal/appicon, written by gui's go:generate.
+//
+//go:embed favicon.png
+var favicon []byte

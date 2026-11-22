@@ -42,7 +42,16 @@ func newScreen() *screen {
 	made.indicators = widgets.NewRow().WithGap(12)
 	made.status = widgets.NewLabel("")
 	made.status.Tone = widgets.ToneMuted
-	top := widgets.NewRow(made.indicators, widgets.NewStretch(), made.status)
+	// the status at the row's end, whole: a long one ("can't reach the
+	// daemon, retrying in 4s") wraps onto a second line in the room the
+	// indicators leave, rather than being cut where the faces' words are
+	// wider (GoFramework UI's; goframework R179); the window keeps its size
+	made.status.Align, made.status.Wrap = style.AlignEnd, true
+	top := widgets.NewGrid()
+	top.ColGap = 12
+	top.Cols = []widgets.Track{widgets.Auto(), widgets.Share(1)}
+	top.Place(made.indicators, 0, 0).VAlign = layout.AlignStart
+	top.Place(made.status, 0, 1)
 
 	made.expression = endLabel(widgets.ToneMuted)
 	made.value = endLabel(widgets.ToneNormal)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 )
 
@@ -480,30 +482,54 @@ func TestAdvancedToggle(t *testing.T) {
 
 // The connection's status shows on the display, in full as it grows and
 // shrinks: Label.SetText lays the row out again (R1), and the display says
-// why it waits rather than "connecting…" for ever (R9).
+// why it waits rather than "connecting…" for ever (R9). The longest status
+// shows whole at the approved size, under either frame, at 1x and 1.75x,
+// with the host's faces and (a child run) with the bundled faces alone: it
+// wraps in the room the indicators leave (goframework R179: with
+// GoFramework UI's metrics it was cut, 287 of 291 pixels).
 func TestConnectionStatus(t *testing.T) {
-	application, _, thisRef := start(t)
-	status := thisRef.screen.status
-	for _, step := range []struct {
-		text    string
-		problem bool
-		tone    widgets.LabelTone
-	}{
-		{"connecting…", false, widgets.ToneMuted},
-		{"can't reach the daemon, retrying in 4s", true, widgets.ToneDanger},
-		{"connecting…", false, widgets.ToneMuted},
-	} {
-		thisRef.screen.setLink(step.text, step.problem)
-		for range 3 {
-			application.PumpOnce()
-		}
-		want := status.Measure(layout.Unbounded()).X
-		if status.Text != step.text || status.Tone != step.tone || status.Bounds().Dx() < want-0.5 {
-			t.Errorf("%q: shown %q, tone %v, %.1f wide of %.1f", step.text, status.Text, status.Tone, status.Bounds().Dx(), want)
+	if os.Getenv(style.SystemFontsEnv) != "0" {
+		t.Run("bundled faces", func(t *testing.T) {
+			run := exec.Command(os.Args[0], "-test.run=^TestConnectionStatus$", "-test.count=1")
+			run.Env = append(os.Environ(), style.SystemFontsEnv+"=0")
+			if out, err := run.CombinedOutput(); err != nil {
+				t.Fatalf("with the bundled faces alone: %v\n%s", err, out)
+			}
+		})
+	}
+	for _, f := range frames {
+		for _, scale := range []float32{1, 1.75} {
+			application, window, thisRef := startWith(t, true, f.deco, scale)
+			settle(t, application, window, thisRef)
+			status := thisRef.screen.status
+			for _, step := range []struct {
+				text    string
+				problem bool
+				tone    widgets.LabelTone
+			}{
+				{"connecting…", false, widgets.ToneMuted},
+				{"can't reach the daemon, retrying in 4s", true, widgets.ToneDanger},
+				{"connecting…", false, widgets.ToneMuted},
+			} {
+				thisRef.screen.setLink(step.text, step.problem)
+				for range 3 {
+					application.PumpOnce()
+				}
+				// whole: one line within its width, or its wrapped lines
+				// within its height
+				b := status.Bounds()
+				need := status.Measure(layout.Unbounded())
+				if status.Wrap {
+					need = status.Measure(layout.Loose(b.Dx(), -1))
+				}
+				if status.Text != step.text || status.Tone != step.tone || need.X > b.Dx()+0.5 || need.Y > b.Dy()+0.5 {
+					t.Errorf("%s at %gx, %q: shown %q, tone %v, in %.1fx%.1f, its lines %.1fx%.1f", f.name, scale, step.text, status.Text, status.Tone, b.Dx(), b.Dy(), need.X, need.Y)
+				}
+			}
+			thisRef.screen.setLink("", false)
+			wait(t, application, func() bool { return status.Text == "" })
 		}
 	}
-	thisRef.screen.setLink("", false)
-	wait(t, application, func() bool { return status.Text == "" })
 }
 
 // Undo and Redo: the buttons follow State.CanUndo and CanRedo; Ctrl+Z

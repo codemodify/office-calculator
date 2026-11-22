@@ -1,0 +1,131 @@
+{
+  "kind": "appkatalog/source",
+  "schema": 1,
+  "app": "codemodify.net/office-calculator",
+  "publisher": {
+    "name": {
+      "en": "codemodify"
+    },
+    "url": "https://codemodify.net"
+  },
+  "title": {
+    "en": "Calculator"
+  },
+  "summary": {
+    "en": "A desk calculator with exact arithmetic, a tape, a grand total and tax keys"
+  },
+  "description": {
+    "en": "A desk calculator for the office. Its arithmetic is exact: 0.1 + 0.2 is 0.3, and 1 ÷ 3 × 3 is 1. It has a **tape**, a grand total, tax keys and a decimal selector, and more modes beside the simple one: office, tax, currency, science, math, programmer, financial, and dates and units.\n\nOne calculator is shared by three UIs at once: a key pressed in the terminal shows in the window and in the browser on this machine."
+  },
+  "tags": [
+    "office",
+    "calculator",
+    "tape"
+  ],
+  "license": {
+    "spdx": "LicenseRef-The-Free-License",
+    "url": "https://licenseplanet.net/the-free-license"
+  },
+  "links": {
+    "source": "https://github.com/codemodify/office-calculator"
+  },
+  "channels": [
+    "stable"
+  ],
+  "platforms": [
+    "linux/amd64"
+  ],
+  "dist": "dist/{os}-{arch}",
+  "format": {
+    "*": "tar.xz"
+  },
+  "commands": [
+    {
+      "name": "office-calculator-gui",
+      "main": true,
+      "path": {
+        "linux": "bin/office-calculator-gui"
+      },
+      "menu": {
+        "title": {
+          "en": "Calculator"
+        },
+        "comment": {
+          "en": "Calculate with a tape"
+        },
+        "icon": "icon",
+        "categories": [
+          "Office",
+          "Calculator"
+        ]
+      }
+    },
+    {
+      "name": "office-calculator-tui",
+      "path": {
+        "linux": "bin/office-calculator-tui"
+      },
+      "menu": {
+        "title": {
+          "en": "Calculator (terminal)"
+        },
+        "comment": {
+          "en": "Calculate with a tape, in a terminal"
+        },
+        "icon": "icon",
+        "terminal": true,
+        "categories": [
+          "Office",
+          "Calculator"
+        ]
+      }
+    },
+    {
+      "name": "office-calculator-wui",
+      "path": {
+        "linux": "bin/office-calculator-wui"
+      }
+    },
+    {
+      "name": "office-calculatord",
+      "path": {
+        "linux": "bin/office-calculatord"
+      }
+    }
+  ],
+  "media": {
+    "icon": "art/appkatalog/icon.png",
+    "screenshots": [
+      {
+        "file": "art/appkatalog/screenshots/1-gui-advanced-tape.png",
+        "caption": {
+          "en": "The calculator with its tape"
+        }
+      },
+      {
+        "file": "art/appkatalog/screenshots/2-gui-typed.png",
+        "caption": {
+          "en": "The simple calculator"
+        }
+      },
+      {
+        "file": "art/appkatalog/screenshots/3-tui-typed.png",
+        "caption": {
+          "en": "The same calculator in a terminal"
+        }
+      },
+      {
+        "file": "art/appkatalog/screenshots/4-wui-main.png",
+        "caption": {
+          "en": "And in the browser"
+        }
+      }
+    ]
+  },
+  "data": {
+    "*": [
+      "{home}/.config/office-calculator",
+      "{home}/.data/office-calculator"
+    ]
+  }
+}

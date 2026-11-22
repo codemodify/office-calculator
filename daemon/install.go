@@ -38,26 +38,33 @@ var (
 	newManager  = manage.New
 	openManager = manage.Open
 	running     = daemonAnswers
+	supportsIn  = manage.SupportsIn
 )
 
-// userService is the user service that runs the program at exe at every login,
-// restarted after a failure, but not after ending because another
+// userService is the user service that runs the program at exe at every
+// login, restarted after a failure where the system's user services can be
+// (supports: manage.SupportsIn, goframework R173; the Windows Run key and
+// cron's @reboot cannot), but not after ending because another
 // office-calculatord runs (ensure.ExitAnother: restarting would only meet
-// it again).
-func userService(exe string) spec.Service {
-	return spec.Service{
-		Name:            DaemonName,
-		Description:     "office-calculator's daemon: the calculator every UI shows",
-		Documentation:   "https://github.com/codemodify/office-calculator",
-		Executable:      exe,
-		Scope:           spec.ScopeUser,
-		StartAtBoot:     true, // at login, for the user's scope
-		Restart:         spec.RestartOnFailure,
-		RestartDelaySec: 5,
-		Extras: map[string]map[string][]string{
-			"systemd": {"Service.RestartPreventExitStatus": {fmt.Sprint(ensure.ExitAnother)}},
-		},
+// it again), where the manager can tell exit statuses apart (R183:
+// systemd's RestartPreventExitStatus).
+func userService(exe string, supports func(spec.Scope, spec.Feature) bool) spec.Service {
+	service := spec.Service{
+		Name:          DaemonName,
+		Description:   "office-calculator's daemon: the calculator every UI shows",
+		Documentation: "https://github.com/codemodify/office-calculator",
+		Executable:    exe,
+		Scope:         spec.ScopeUser,
+		StartAtBoot:   true, // at login, for the user's scope
+		Restart:       spec.RestartNever,
 	}
+	if supports(spec.ScopeUser, spec.FeatureRestartOnFailure) {
+		service.Restart, service.RestartDelaySec = spec.RestartOnFailure, 5
+		if supports(spec.ScopeUser, spec.FeatureRestartPreventExitStatus) {
+			service.RestartPreventExitStatus = []int{ensure.ExitAnother}
+		}
+	}
+	return service
 }
 
 // installService makes office-calculatord (the program at exe) start at
@@ -67,14 +74,7 @@ func installService(exe string) (string, error) {
 	if !filepath.IsAbs(exe) {
 		return "", fmt.Errorf("%q is not an absolute path", exe)
 	}
-	wanted := userService(exe)
-	manager, err := newManager(wanted)
-	if errors.Is(err, spec.ErrUnsupported) && wanted.Restart != spec.RestartNever {
-		// a manager whose user services are not restarted (the Windows Run
-		// key): one that starts at login all the same
-		wanted.Restart, wanted.RestartDelaySec = spec.RestartNever, 0
-		manager, err = newManager(wanted)
-	}
+	manager, err := newManager(userService(exe, supportsIn))
 	if err != nil {
 		return "", fmt.Errorf("a user service: %w", err)
 	}

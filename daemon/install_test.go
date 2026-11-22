@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,11 +38,15 @@ func (thisRef fakeManager) Path() (string, error) { return thisRef.path, nil }
 // standIn replaces the service managers and the daemon's check for the
 // test, and puts them back at its end.
 func standIn(t *testing.T, answering bool, newer func(spec.Service) (spec.Manager, error), opener func(string, spec.Scope) (spec.Manager, error)) {
-	oldNew, oldOpen, oldRunning := newManager, openManager, running
-	t.Cleanup(func() { newManager, openManager, running = oldNew, oldOpen, oldRunning })
+	oldNew, oldOpen, oldRunning, oldSupports := newManager, openManager, running, supportsIn
+	t.Cleanup(func() { newManager, openManager, running, supportsIn = oldNew, oldOpen, oldRunning, oldSupports })
 	newManager, openManager = newer, opener
 	running = func() bool { return answering }
+	supportsIn = every
 }
+
+// every is a service manager supporting every feature in every scope.
+func every(spec.Scope, spec.Feature) bool { return true }
 
 // install makes the user service the renderers' ensure starts
 // (userservice.Starter("office-calculatord")): at every login, restarted
@@ -70,7 +75,7 @@ func TestInstallService(t *testing.T) {
 	}
 	made0 := made[0]
 	if made0.Name != DaemonName || made0.Executable != "/opt/office calculator/office-calculatord" || made0.Scope != spec.ScopeUser ||
-		!made0.StartAtBoot || made0.Restart != spec.RestartOnFailure || made0.Extras["systemd"]["Service.RestartPreventExitStatus"][0] != "3" {
+		!made0.StartAtBoot || made0.Restart != spec.RestartOnFailure || !slices.Equal(made0.RestartPreventExitStatus, []int{3}) || made0.Extras != nil {
 		t.Fatalf("the service: %+v", made0)
 	}
 	if strings.Join(calls, "|") != "install|start" || msg != "Installed "+unit+"; office-calculatord starts at every login. Started it now." {
@@ -102,8 +107,11 @@ func TestInstallServiceWithADaemonRunning(t *testing.T) {
 	}
 }
 
-// A manager whose user services are not restarted (the Windows Run key
-// refuses Restart) gets one without: it starts at login all the same.
+// A manager whose user services are not restarted (the Windows Run key,
+// cron's @reboot: manage.SupportsIn says so, goframework R173) is asked
+// for one without restarts at once, no refused attempt first: it starts at
+// login all the same. One that restarts but cannot tell exit statuses
+// apart (launchd) gets no RestartPreventExitStatus (R183).
 func TestInstallServiceWithoutRestarts(t *testing.T) {
 	var calls []string
 	var made []spec.Service
@@ -114,12 +122,27 @@ func TestInstallServiceWithoutRestarts(t *testing.T) {
 		}
 		return fakeManager{service: service, calls: &calls}, nil
 	}, nil)
+	supportsIn = func(spec.Scope, spec.Feature) bool { return false }
 	if _, err := installService("/usr/bin/office-calculatord"); err != nil {
 		t.Fatal(err)
 	}
-	last := made[len(made)-1]
-	if last.Restart != spec.RestartNever || last.RestartDelaySec != 0 || !last.StartAtBoot || strings.Join(calls[len(calls)-2:], "|") != "install|start" {
+	if len(made) != 1 || made[0].Restart != spec.RestartNever || made[0].RestartDelaySec != 0 || made[0].RestartPreventExitStatus != nil ||
+		!made[0].StartAtBoot || strings.Join(calls, "|") != "install|start" {
 		t.Fatalf("made %+v, calls %q", made, calls)
+	}
+	made = nil
+	supportsIn = func(_ spec.Scope, feature spec.Feature) bool { return feature == spec.FeatureRestartOnFailure }
+	standInNew := newManager
+	newManager = func(service spec.Service) (spec.Manager, error) {
+		made = append(made, service)
+		return fakeManager{service: service, calls: &calls}, nil
+	}
+	defer func() { newManager = standInNew }()
+	if _, err := installService("/usr/bin/office-calculatord"); err != nil {
+		t.Fatal(err)
+	}
+	if len(made) != 1 || made[0].Restart != spec.RestartOnFailure || made[0].RestartPreventExitStatus != nil {
+		t.Fatalf("restarting, no exit statuses: made %+v", made)
 	}
 
 	// another refusal is the error, said
@@ -144,7 +167,7 @@ func TestUninstallServiceNotInstalled(t *testing.T) {
 // The unit systemd would get (rendered, nothing written): the program, at
 // login (default.target), restarted on failure after 5 s, not after 3.
 func TestTheSystemdUnit(t *testing.T) {
-	manager, err := systemd.New(userService("/opt/office calculator/office-calculatord"))
+	manager, err := systemd.New(userService("/opt/office calculator/office-calculatord", every))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -96,13 +96,16 @@ def smoke(s):
         owned_dialog(s, gui, dialog, "Settings")
         gui.key("Escape", window=dialog)
         time.sleep(2)
-        if len(gui.windows()) > 1:  # Escape not taken: its own Close button
+        if any(w["caption"] == dialog["caption"] for w in gui.windows()):  # Escape not taken: its own Close button
             nodes = gui.tree()
             at = [n["path"][0] for n in nodes if len(n["path"]) == 1 and n["name"] == dialog["caption"]]
             close = [n for n in nodes if at and n["path"][0] == at[0] and n["role"] == "button" and n["name"] == "Close"]
             if close:
                 gui.act(close[-1])
-        s.wait("Settings closed", lambda: len(gui.windows()) == 1, timeout=10, seen=lambda: [w["caption"] for w in gui.windows()])
+        # the Settings window gone (another of the program's, a tooltip's
+        # with no caption, may come and go)
+        s.wait("Settings closed", lambda: not any(w["caption"] == dialog["caption"] for w in gui.windows()), timeout=10,
+               seen=lambda: [w["caption"] for w in gui.windows()])
 
     with s.step("TUI: the terminal UI opens in Windows' terminal (Windows Terminal, the default)", timeout=90):
         tui = terminal(s, "office-calculator-tui", me)

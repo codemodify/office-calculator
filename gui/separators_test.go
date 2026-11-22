@@ -13,28 +13,32 @@ import (
 	"goframework.io/desktop-ui/widget"
 )
 
-// "1k sep" is a tool button again (goframework R225, R353) at the size the
-// push button had, the owner's: under desktop-ui's frame the caption's
-// controls' height (or the line its words take, R234) and gap, under the
-// desktop's a push button's width at least. The numbers are the push
-// button's, measured before the change.
+// "1k sep" is a tool button again (goframework R225, R353) sized as the
+// caption's controls beside it, the owner's: under the desktop's frame
+// Undo's height, under desktop-ui's the caption controls' height or, where
+// a line of its words needs more, that line (R234); in either the icons'
+// gap. Relations, not pixels: its words' width and line are the faces'
+// (with the bundled faces alone, GOFRAMEWORK_DESKTOP_UI_SYSTEM_FONTS=0, a
+// period pack's words take GoFramework UI's metrics; R179).
 func TestTheSeparatorsToolKeepsItsSize(t *testing.T) {
-	type size struct{ h, w, gap float32 }
-	want := map[platform.Decorations]map[string]size{
-		platform.DecorationsServer: {"officexp": {30, 84, 4}, "breeze6": {36, 89, 4}, "win95": {28, 84, 4}, "win31": {28, 86, 4}, "motif": {32, 84, 4}, "kde1": {28, 84, 4}},
-		platform.DecorationsClient: {"officexp": {22, 84, 2}, "breeze6": {26, 89, 4}, "win95": {22, 84, 0}, "win31": {18, 71, 0}, "motif": {18, 75, 0}, "kde1": {20, 84, 1}},
-	}
 	for _, f := range frames {
-		for pack, w := range want[f.deco] {
+		for _, pack := range []string{"officexp", "breeze6", "win95", "win31", "motif", "kde1"} {
 			application, window, v := startWith(t, false, f.deco, 1)
 			application.SetTheme(style.ThemeOverride{Pack: pack})
 			settle(t, application, window, v)
-			g := v.grouping
+			g, u := v.grouping, v.undo
 			x := func(c widget.Component) float32 { return widget.DeviceOrigin(c).X }
-			got := size{g.Bounds().Dy(), g.Bounds().Dx(), x(v.undo) - x(g) - g.Bounds().Dx()}
+			gap := x(u) - x(g) - g.Bounds().Dx()
 			tapeGap := x(v.advanced) - x(v.showTape) - v.showTape.Bounds().Dx()
-			if got != w || got.gap != tapeGap {
-				t.Errorf("%s %s: 1k sep %+v, want %+v (the icons' gap %.0f)", f.name, pack, got, w, tapeGap)
+			h, uh := g.Bounds().Dy(), u.Bounds().Dy()
+			if gap != tapeGap {
+				t.Errorf("%s %s: 1k sep's gap %.0f, the icons' %.0f", f.name, pack, gap, tapeGap)
+			}
+			if f.deco == platform.DecorationsServer && h != uh || f.deco == platform.DecorationsClient && h < uh {
+				t.Errorf("%s %s: 1k sep %.0f high, Undo %.0f", f.name, pack, h, uh)
+			}
+			if g.Bounds().Dx() < 2*uh {
+				t.Errorf("%s %s: 1k sep %.0f wide: not its words", f.name, pack, g.Bounds().Dx())
 			}
 		}
 	}

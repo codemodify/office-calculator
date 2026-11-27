@@ -50,6 +50,7 @@
     {
       "name": "office-calculator-gui",
       "main": true,
+      "ui": "gui",
       "path": {
         "linux": "bin/office-calculator-gui",
         "freebsd": "bin/office-calculator-gui",
@@ -72,6 +73,7 @@
     },
     {
       "name": "office-calculator-tui",
+      "ui": "tui",
       "path": {
         "linux": "bin/office-calculator-tui",
         "freebsd": "bin/office-calculator-tui",
@@ -95,6 +97,7 @@
     },
     {
       "name": "office-calculator-wui",
+      "ui": "wui",
       "path": {
         "linux": "bin/office-calculator-wui",
         "freebsd": "bin/office-calculator-wui",

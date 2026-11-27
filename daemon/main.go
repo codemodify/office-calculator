@@ -40,8 +40,8 @@ import (
 	"github.com/codemodify/office-calculator/engine"
 	"github.com/codemodify/office-calculator/internal/rates"
 	"github.com/codemodify/office-calculator/internal/service"
-	"goframework.io/app-plugin/client/ensure"
 	app "goframework.io/app-as-service-w-plugins"
+	"goframework.io/app-plugin/client/ensure"
 	"goframework.io/app-spec/kit/clienthost"
 	"goframework.io/app-spec/protocol/transport"
 	config "goframework.io/config-json"
@@ -228,7 +228,15 @@ func main() {
 // SocketAddress is the daemon's Unix socket in the runtime folder, where
 // the renderers on this machine dial it by default.
 func SocketAddress(runtime string) string {
-	return "unix://" + filepath.ToSlash(filepath.Join(runtime, calcapi.SocketName))
+	// a folder where the socket's whole path fits (vfs-source-disk's
+	// SocketFolder, R411: Windows' %TEMP% and macOS' $TMPDIR may be too
+	// deep), the one the renderers find it in; where none does, the
+	// runtime folder, and listening there says why
+	folder, err := disk.SocketFolder(runtime, len(calcapi.SocketName))
+	if err != nil {
+		folder = runtime
+	}
+	return "unix://" + filepath.ToSlash(filepath.Join(folder, calcapi.SocketName))
 }
 
 func fail(err error) {

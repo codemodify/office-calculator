@@ -29,7 +29,13 @@ func DefaultAddress() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "unix://" + filepath.ToSlash(filepath.Join(places.Runtime, calcapi.SocketName)), nil
+	// the daemon's rule (its SocketAddress): a folder where the socket's
+	// whole path fits (vfs-source-disk's SocketFolder, R411)
+	folder, err := disk.SocketFolder(places.Runtime, len(calcapi.SocketName))
+	if err != nil {
+		return "", err
+	}
+	return "unix://" + filepath.ToSlash(filepath.Join(folder, calcapi.SocketName)), nil
 }
 
 // Daemon is the daemon's program, which a renderer starts when it does not

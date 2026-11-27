@@ -5,6 +5,8 @@ A desk calculator for the office. Its arithmetic is exact: 0.1 + 0.2 is
 decimal selector. One calculator is shared by three UIs at once: a key
 pressed in the terminal shows in the window and in the browser.
 
+First steps for people using it: [`guide.md`](guide.md).
+
 - `office-calculatord` is the daemon. It owns the calculator: what is
   typed, the memory, the tape and its grand total, the settings. It keeps
   them between runs and serves every UI.

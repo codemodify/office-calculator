@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"strings"
@@ -17,13 +18,12 @@ type fakeManager struct {
 	service spec.Service
 	calls   *[]string
 	path    string
-	fail    error // of Install
 }
 
 func (thisRef fakeManager) Service() spec.Service { return thisRef.service }
 func (thisRef fakeManager) Install() error {
 	*thisRef.calls = append(*thisRef.calls, "install")
-	return thisRef.fail
+	return nil
 }
 func (thisRef fakeManager) Start() error {
 	*thisRef.calls = append(*thisRef.calls, "start")
@@ -35,23 +35,29 @@ func (thisRef fakeManager) Uninstall() error {
 }
 func (thisRef fakeManager) Path() (string, error) { return thisRef.path, nil }
 
-// standIn replaces the service managers and the daemon's check for the
-// test, and puts them back at its end.
+// standIn replaces the service managers, what the system's does and the
+// daemon's check for the test, in a home of the test's own, and puts them back
+// at its end.
 func standIn(t *testing.T, answering bool, newer func(spec.Service) (spec.Manager, error), opener func(string, spec.Scope) (spec.Manager, error)) {
+	home := t.TempDir()
+	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"} {
+		t.Setenv(name, home)
+	}
 	oldNew, oldOpen, oldRunning, oldSupports := newManager, openManager, running, supportsIn
 	t.Cleanup(func() { newManager, openManager, running, supportsIn = oldNew, oldOpen, oldRunning, oldSupports })
 	newManager, openManager = newer, opener
 	running = func() bool { return answering }
-	supportsIn = every
+	supportsIn = systemdUser
 }
 
-// every is a service manager supporting every feature in every scope.
-func every(spec.Scope, spec.Feature) bool { return true }
+// systemdUser is systemd's manager for a user's service: it restarts on
+// failure and keeps exit 3 from restarting.
+func systemdUser(spec.Scope, spec.Feature) bool { return true }
 
-// install makes the user service the renderers' ensure starts
-// (userservice.Starter("office-calculatord")): at every login, restarted
-// after a failure but not after exit 3, started now when nothing answers;
-// uninstall takes it away.
+// install makes the user service the UIs' ensure starts
+// (userservice.Starter("office-calculatord")): at every login, restarted after
+// a failure but not after exit 3, started now when nothing answers; uninstall
+// takes it away.
 func TestInstallService(t *testing.T) {
 	var calls []string
 	var made []spec.Service
@@ -66,17 +72,18 @@ func TestInstallService(t *testing.T) {
 		return fakeManager{calls: &calls, path: unit}, nil
 	})
 
-	msg, err := installService("/opt/office calculator/office-calculatord")
+	exe := "/opt/office-calculator here/office-calculatord"
+	msg, err := installService(exe)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(made) != 1 {
 		t.Fatalf("%d services made", len(made))
 	}
-	made0 := made[0]
-	if made0.Name != DaemonName || made0.Executable != "/opt/office calculator/office-calculatord" || made0.Scope != spec.ScopeUser ||
-		!made0.StartAtBoot || made0.Restart != spec.RestartOnFailure || !slices.Equal(made0.RestartPreventExitStatus, []int{3}) || made0.Extras != nil {
-		t.Fatalf("the service: %+v", made0)
+	got := made[0]
+	if got.Name != "office-calculatord" || got.Executable != exe || got.Scope != spec.ScopeUser || !got.StartAtBoot ||
+		got.Restart != spec.RestartOnFailure || got.RestartDelaySec != 5 || !slices.Equal(got.RestartPreventExitStatus, []int{3}) || got.Extras != nil {
+		t.Fatalf("the service: %+v", got)
 	}
 	if strings.Join(calls, "|") != "install|start" || msg != "Installed "+unit+"; office-calculatord starts at every login. Started it now." {
 		t.Fatalf("calls %q msg %q", calls, msg)
@@ -107,45 +114,31 @@ func TestInstallServiceWithADaemonRunning(t *testing.T) {
 	}
 }
 
-// A manager whose user services are not restarted (the Windows Run key,
-// cron's @reboot: manage.SupportsIn says so, goframework R173) is asked
-// for one without restarts at once, no refused attempt first: it starts at
-// login all the same. One that restarts but cannot tell exit statuses
-// apart (launchd) gets no RestartPreventExitStatus (R183).
+// A manager that restarts nothing for a user's service (the Windows Run key,
+// cron's @reboot), or cannot tell exit 3 from a failure (launchd), is asked
+// for a service without restarts at once: it starts at login all the same.
 func TestInstallServiceWithoutRestarts(t *testing.T) {
-	var calls []string
-	var made []spec.Service
-	standIn(t, false, func(service spec.Service) (spec.Manager, error) {
-		made = append(made, service)
-		if service.Restart != spec.RestartNever {
-			return nil, spec.Unsupported("Restart", "the Run key", "does not restart a program")
+	for name, supports := range map[string]func(spec.Scope, spec.Feature) bool{
+		"run key": func(spec.Scope, spec.Feature) bool { return false },
+		"launchd": func(_ spec.Scope, feature spec.Feature) bool { return feature == spec.FeatureRestartOnFailure },
+	} {
+		var calls []string
+		var made []spec.Service
+		standIn(t, false, func(service spec.Service) (spec.Manager, error) {
+			made = append(made, service)
+			return fakeManager{service: service, calls: &calls}, nil
+		}, nil)
+		supportsIn = supports
+		if _, err := installService("/usr/bin/office-calculatord"); err != nil {
+			t.Fatal(name, err)
 		}
-		return fakeManager{service: service, calls: &calls}, nil
-	}, nil)
-	supportsIn = func(spec.Scope, spec.Feature) bool { return false }
-	if _, err := installService("/usr/bin/office-calculatord"); err != nil {
-		t.Fatal(err)
-	}
-	if len(made) != 1 || made[0].Restart != spec.RestartNever || made[0].RestartDelaySec != 0 || made[0].RestartPreventExitStatus != nil ||
-		!made[0].StartAtBoot || strings.Join(calls, "|") != "install|start" {
-		t.Fatalf("made %+v, calls %q", made, calls)
-	}
-	made = nil
-	supportsIn = func(_ spec.Scope, feature spec.Feature) bool { return feature == spec.FeatureRestartOnFailure }
-	standInNew := newManager
-	newManager = func(service spec.Service) (spec.Manager, error) {
-		made = append(made, service)
-		return fakeManager{service: service, calls: &calls}, nil
-	}
-	defer func() { newManager = standInNew }()
-	if _, err := installService("/usr/bin/office-calculatord"); err != nil {
-		t.Fatal(err)
-	}
-	if len(made) != 1 || made[0].Restart != spec.RestartOnFailure || made[0].RestartPreventExitStatus != nil {
-		t.Fatalf("restarting, no exit statuses: made %+v", made)
+		if len(made) != 1 || made[0].Restart != spec.RestartNever || made[0].RestartDelaySec != 0 || made[0].RestartPreventExitStatus != nil ||
+			!made[0].StartAtBoot || strings.Join(calls, "|") != "install|start" {
+			t.Fatalf("%s: made %+v, calls %q", name, made, calls)
+		}
 	}
 
-	// another refusal is the error, said
+	// a refusal is the error, said
 	standIn(t, false, func(spec.Service) (spec.Manager, error) {
 		return nil, errors.New("no service manager")
 	}, nil)
@@ -167,7 +160,7 @@ func TestUninstallServiceNotInstalled(t *testing.T) {
 // The unit systemd would get (rendered, nothing written): the program, at
 // login (default.target), restarted on failure after 5 s, not after 3.
 func TestTheSystemdUnit(t *testing.T) {
-	manager, err := systemd.New(userService("/opt/office calculator/office-calculatord", every))
+	manager, err := systemd.New(userService("/opt/office-calculator here/office-calculatord", systemdUser))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +168,7 @@ func TestTheSystemdUnit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`ExecStart="/opt/office calculator/office-calculatord"`, "Restart=on-failure", "RestartSec=5s",
+	for _, want := range []string{`ExecStart="/opt/office-calculator here/office-calculatord"`, "Restart=on-failure", "RestartSec=5s",
 		"RestartPreventExitStatus=3", "WantedBy=default.target"} {
 		if !strings.Contains(string(unit), want) {
 			t.Errorf("%q not in the unit:\n%s", want, unit)
@@ -183,11 +176,27 @@ func TestTheSystemdUnit(t *testing.T) {
 	}
 }
 
-// Only install and uninstall, alone, are commands; anything else serves.
+// Only install, uninstall and help, alone, are commands; anything else serves.
+// --help names them.
 func TestCommandsAreOnlyThose(t *testing.T) {
+	var out bytes.Buffer
+	old := commandOutput
+	t.Cleanup(func() { commandOutput = old })
+	commandOutput = &out
 	for _, args := range [][]string{nil, {"--version"}, {"install", "now"}, {"serve"}} {
 		if command(args) {
 			t.Errorf("%q taken as a command", args)
+		}
+	}
+	for _, help := range []string{"-h", "--help", "help"} {
+		out.Reset()
+		if !command([]string{help}) {
+			t.Fatalf("%s not a command", help)
+		}
+		for _, want := range []string{"office-calculatord install ", "office-calculatord uninstall ", "start at every login", "--version"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: %q not in\n%s", help, want, out.String())
+			}
 		}
 	}
 }

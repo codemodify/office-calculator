@@ -33,18 +33,28 @@
     "stable"
   ],
   "platforms": [
-    "linux/amd64"
+    "linux/amd64",
+    "linux/arm64",
+    "windows/amd64",
+    "windows/arm64",
+    "freebsd/amd64",
+    "darwin/amd64",
+    "darwin/arm64"
   ],
   "dist": "dist/{os}-{arch}",
   "format": {
-    "*": "tar.xz"
+    "*": "tar.xz",
+    "windows": "zip"
   },
   "commands": [
     {
       "name": "office-calculator-gui",
       "main": true,
       "path": {
-        "linux": "bin/office-calculator-gui"
+        "linux": "bin/office-calculator-gui",
+        "freebsd": "bin/office-calculator-gui",
+        "darwin": "bin/office-calculator-gui",
+        "windows": "bin/office-calculator-gui.exe"
       },
       "menu": {
         "title": {
@@ -63,7 +73,10 @@
     {
       "name": "office-calculator-tui",
       "path": {
-        "linux": "bin/office-calculator-tui"
+        "linux": "bin/office-calculator-tui",
+        "freebsd": "bin/office-calculator-tui",
+        "darwin": "bin/office-calculator-tui",
+        "windows": "bin/office-calculator-tui.exe"
       },
       "menu": {
         "title": {
@@ -83,13 +96,19 @@
     {
       "name": "office-calculator-wui",
       "path": {
-        "linux": "bin/office-calculator-wui"
+        "linux": "bin/office-calculator-wui",
+        "freebsd": "bin/office-calculator-wui",
+        "darwin": "bin/office-calculator-wui",
+        "windows": "bin/office-calculator-wui.exe"
       }
     },
     {
       "name": "office-calculatord",
       "path": {
-        "linux": "bin/office-calculatord"
+        "linux": "bin/office-calculatord",
+        "freebsd": "bin/office-calculatord",
+        "darwin": "bin/office-calculatord",
+        "windows": "bin/office-calculatord.exe"
       }
     }
   ],

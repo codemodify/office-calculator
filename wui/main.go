@@ -60,7 +60,7 @@ const KeyFile = "office-calculator-wui.key"
 
 // Version is office-calculator-wui's version; a release may set it with
 // -ldflags "-X main.Version=...".
-var Version = "0.0.1"
+var Version = "dev" // the release's date (yyyy.mm.dd), set by build-all.sh's VERSION
 
 // Config is office-calculator-wui.json.
 type Config struct {
